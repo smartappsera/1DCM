@@ -29,9 +29,41 @@ import {
   DemandItem,
 } from './types/cutting';
 import { normalizeLegacySettings } from './constants/cuttingHelp';
-import { Lock, Unlock } from 'lucide-react';
+import { Lock, Unlock, AlertCircle, AlertTriangle, X } from 'lucide-react';
+import {
+  CuttingInputValidationResult,
+  InputValidationError,
+  InputValidationWarning,
+  formatDisabledReason,
+  formatValidationErrorsSummary,
+  formatValidationWarning,
+  validateCuttingInput,
+} from './utils/inputValidation';
+import { useI18n } from './i18n';
+import {
+  BENCHMARK_EXAMPLE_MATERIAL,
+  BENCHMARK_EXAMPLE_ORDER_NUMBER,
+  DEFICIT_DEFAULT_ORDER_PREFIX,
+  DEFICIT_ORDER_SUFFIX,
+  LEGACY_AUDIT_CURRENT_RUN_TITLE,
+  STANDARD_MARK_RU,
+  WAREHOUSE_MARK_RU,
+} from './constants/defaultData';
+
+type ValidationBannerState =
+  | {
+      type: 'error';
+      errors: InputValidationError[];
+      maxLines: number;
+      disabledFallback?: CuttingInputValidationResult;
+    }
+  | {
+      type: 'warning';
+      warnings: InputValidationWarning[];
+    };
 
 export default function App() {
+  const { t, plural, locale } = useI18n();
   const [activeTab, setActiveTab] = useState<'workspace' | 'visualizer' | 'reports'>('workspace');
   const [slideDirection, setSlideDirection] = useState<'left' | 'right'>('right');
   const [isSettingsOpen, setIsSettingsOpen] = useState(true);
@@ -67,8 +99,8 @@ export default function App() {
 
   // Settings matching user's Excel VBA
   const [settings, setSettings] = useState<AppSettings>({
-    material: 'Труба профильная 60х40х2',
-    orderNumber: 'ПР-01',
+    material: '',
+    orderNumber: '',
     bladeWidth: 3,
     edgeTrim: 0,
     reusableRemnantMin: 1500,
@@ -90,8 +122,7 @@ export default function App() {
     shapeRemnantsThresholdPct: 50,
   });
 
-  // Stocks («Есть») initialized with pinned standard bars + benchmark remnants
-  // Stocks («Есть») initialized with pinned standard bars disabled by default
+  // Stocks initialized with pinned standard bars disabled by default
   const [stockItems, setStockItems] = useState<DynamicRowItem[]>([
     {
       id: 's_std_12000',
@@ -101,7 +132,7 @@ export default function App() {
       isStandard: true,
       isActive: false,
       isStandardUnlimited: true,
-      mark: 'Стандарт',
+      mark: STANDARD_MARK_RU,
     },
     {
       id: 's_std_6000',
@@ -111,11 +142,11 @@ export default function App() {
       isStandard: true,
       isActive: false,
       isStandardUnlimited: true,
-      mark: 'Стандарт',
+      mark: STANDARD_MARK_RU,
     },
   ]);
 
-  // Demands («Нужно») initialized empty by default
+  // Demands initialized empty by default
   const [demandItems, setDemandItems] = useState<DynamicRowItem[]>([]);
 
   // Solution is initially null: results page is NOT visible until calculate is pressed!
@@ -295,7 +326,9 @@ export default function App() {
                 setSettings((prev) => ({
                   ...prev,
                   material: parsed.material,
-                  orderNumber: parsed.orderNumber || `${prev.orderNumber || 'ПР'}-ДЕФИЦИТ`,
+                  orderNumber:
+                    parsed.orderNumber ||
+                    `${prev.orderNumber || DEFICIT_DEFAULT_ORDER_PREFIX}-${DEFICIT_ORDER_SUFFIX}`,
                 }));
               }
               setSolution(null);
@@ -317,7 +350,96 @@ export default function App() {
     };
   }, []);
 
-  const performSolve = (customSettings?: AppSettings) => {
+  const calcValidation = useMemo(
+    () => validateCuttingInput(stockItems, demandItems),
+    [stockItems, demandItems]
+  );
+
+  const [validationAttempt, setValidationAttempt] = useState(0);
+  const [validationBanner, setValidationBanner] = useState<ValidationBannerState | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showValidationBanner = (banner: ValidationBannerState, durationMs: number) => {
+    if (bannerTimerRef.current) {
+      clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    setValidationBanner(banner);
+    bannerTimerRef.current = setTimeout(() => {
+      setValidationBanner(null);
+      bannerTimerRef.current = null;
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    if (calcValidation.errors.length === 0 && validationBanner?.type === 'error') {
+      setValidationBanner(null);
+    }
+  }, [calcValidation.errors.length, validationBanner?.type]);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) {
+        clearTimeout(bannerTimerRef.current);
+      }
+    };
+  }, []);
+
+  const focusFirstErrorCell = (validation: CuttingInputValidationResult) => {
+    const firstErr = validation.errors[0];
+    if (!firstErr) return;
+    const selector = `[data-validation-cell="${firstErr.table}:${firstErr.rowId}:${firstErr.field}"]`;
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const el = document.querySelector<HTMLInputElement>(selector);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+          el.select?.();
+        }
+      }, 60);
+    });
+  };
+
+  const handleValidationFailed = (validation: CuttingInputValidationResult) => {
+    setValidationAttempt((prev) => prev + 1);
+    setIsProgressModalOpen(false);
+    if (activeTab !== 'workspace') {
+      handleTabChange('workspace');
+    }
+    if (validation.errors.length > 0) {
+      showValidationBanner(
+        { type: 'error', errors: validation.errors, maxLines: 6 },
+        9000
+      );
+      focusFirstErrorCell(validation);
+    } else if (!validation.canCalculate && validation.reasonCode) {
+      showValidationBanner(
+        { type: 'error', errors: [], maxLines: 6, disabledFallback: validation },
+        6000
+      );
+    }
+  };
+
+  const validateBeforeCalculation = (): CuttingInputValidationResult | null => {
+    const currentValidation = validateCuttingInput(stockItems, demandItems);
+    if (!currentValidation.canCalculate || currentValidation.errors.length > 0) {
+      handleValidationFailed(currentValidation);
+      return null;
+    }
+    if (currentValidation.warnings.length > 0) {
+      showValidationBanner(
+        { type: 'warning', warnings: currentValidation.warnings },
+        7500
+      );
+    } else if (validationBanner?.type === 'error') {
+      setValidationBanner(null);
+    }
+    return currentValidation;
+  };
+
+  const performSolve = (customSettings?: AppSettings): FullOptimizationSolution | null => {
+    if (!validateBeforeCalculation()) return null;
     const currentSettings = normalizeLegacySettings(customSettings || settings, demandItems);
 
     const stocks: StockItem[] = stockItems
@@ -368,6 +490,8 @@ export default function App() {
   };
 
   const handleStartCalculation = () => {
+    const valid = validateBeforeCalculation();
+    if (!valid) return;
     setIsDemandLocked(true);
     // Increment calc trigger nonce to notify comparison modal if already open
     setCalcTriggerNonce((prev) => prev + 1);
@@ -473,14 +597,14 @@ export default function App() {
       notes: d.notes,
       color: d.color || getDefaultDemandColor(dIdx, d.length),
     }));
-    exportSolutionToExcel(solution, settings, stocks, demands);
+    exportSolutionToExcel(solution, settings, stocks, demands, t, locale, plural);
   };
 
   const handleLoadBenchmarkExample = () => {
     setSettings((prev) => ({
       ...prev,
-      material: 'Труба профильная 60х40х2',
-      orderNumber: 'ПР-01',
+      material: BENCHMARK_EXAMPLE_MATERIAL,
+      orderNumber: BENCHMARK_EXAMPLE_ORDER_NUMBER,
       bladeWidth: 3,
       edgeTrim: 0,
       reusableRemnantMin: 250,
@@ -497,7 +621,7 @@ export default function App() {
         isStandard: true,
         isActive: true,
         isStandardUnlimited: true,
-        mark: 'Стандарт',
+        mark: STANDARD_MARK_RU,
       },
       {
         id: 's_std_6000',
@@ -507,10 +631,24 @@ export default function App() {
         isStandard: true,
         isActive: true,
         isStandardUnlimited: true,
-        mark: 'Стандарт',
+        mark: STANDARD_MARK_RU,
       },
-      { id: 's2', orderIndex: 3, length: 2630, quantity: 18, mark: 'Склад', isActive: true },
-      { id: 's3', orderIndex: 4, length: 580, quantity: 100, mark: 'Склад', isActive: true },
+      {
+        id: 's2',
+        orderIndex: 3,
+        length: 2630,
+        quantity: 18,
+        mark: WAREHOUSE_MARK_RU,
+        isActive: true,
+      },
+      {
+        id: 's3',
+        orderIndex: 4,
+        length: 580,
+        quantity: 100,
+        mark: WAREHOUSE_MARK_RU,
+        isActive: true,
+      },
     ]);
 
     setDemandItems([
@@ -541,6 +679,8 @@ export default function App() {
     setSolution(null);
     setLastSolvedSettings(null);
     setSavedRuns([]);
+    setIsDemandLocked(false);
+    setValidationBanner(null);
   };
 
   const handleImportClipboard = (
@@ -596,6 +736,7 @@ export default function App() {
           onCalculate={handleStartCalculation}
           hasResults={Boolean(solution && solution.rows.length > 0)}
           demandItems={demandItems}
+          calcValidation={calcValidation}
         />
 
         {/* Calculation Comparison Vertical Spoiler (visible when calculations exist and panel is collapsed) */}
@@ -613,35 +754,39 @@ export default function App() {
             key={activeTab}
             className={`w-full max-w-7xl mx-auto ${slideDirection === 'left' ? 'animate-slide-left' : 'animate-slide-right'}`}
           >
-            {/* Workspace Tab: ONLY Tables «Есть»/«Осталось» and «Нужно»/«Не сделано» + Calculate Button */}
+            {/* Workspace Tab: Stock/Stock left and Parts needed/Unplaced parts */}
             {activeTab === 'workspace' && (
               <div className="space-y-4">
-                {/* Point 1: Top bar order: № заказа -> Комментарий -> Материал */}
+                {/* Top bar order: Order no. -> Comment -> Material */}
                 <div className="bg-white border border-slate-200/90 rounded-xl p-3 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center gap-3">
                   {/* 1. Order Number */}
                   <div className="flex items-center gap-2 min-w-[190px]">
                     <label className="text-xs font-bold text-slate-700 whitespace-nowrap">
-                      № заказа:
+                      {t('workspace.orderBar.orderNumberLabel')}
                     </label>
                     <input
                       type="text"
                       value={settings.orderNumber || ''}
-                      onChange={(e) => setSettings((prev) => ({ ...prev, orderNumber: e.target.value }))}
-                      placeholder="ПР-01"
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, orderNumber: e.target.value }))
+                      }
+                      placeholder={t('workspace.orderBar.orderNumberPlaceholder')}
                       className="flex-1 px-2.5 py-1 text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono"
                     />
                   </div>
 
-                  {/* 2. Order Comment (Requirement 1: Поле КОММЕНТАРИЙ расположить после поля № ЗАКАЗА) */}
+                  {/* 2. Order Comment */}
                   <div className="flex items-center gap-2 flex-1 min-w-[240px]">
                     <label className="text-xs font-bold text-slate-700 whitespace-nowrap">
-                      Комментарий:
+                      {t('workspace.orderBar.commentLabel')}
                     </label>
                     <input
                       type="text"
                       value={settings.orderComment || ''}
-                      onChange={(e) => setSettings((prev) => ({ ...prev, orderComment: e.target.value }))}
-                      placeholder="Примечание к заказу..."
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, orderComment: e.target.value }))
+                      }
+                      placeholder={t('workspace.orderBar.commentPlaceholder')}
                       className="flex-1 px-2.5 py-1 text-xs font-normal text-slate-800 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
                     />
                   </div>
@@ -649,15 +794,17 @@ export default function App() {
                   {/* 3. Material with Lock/Unlock Button */}
                   <div className="flex items-center gap-2 flex-1 min-w-[280px]">
                     <label className="text-xs font-bold text-slate-700 whitespace-nowrap">
-                      Материал:
+                      {t('workspace.orderBar.materialLabel')}
                     </label>
                     <div className="relative flex-1 flex items-center">
                       <input
                         type="text"
                         value={settings.material || ''}
                         disabled={settings.isMaterialLocked}
-                        onChange={(e) => setSettings((prev) => ({ ...prev, material: e.target.value }))}
-                        placeholder="Наименование профиля/материала"
+                        onChange={(e) =>
+                          setSettings((prev) => ({ ...prev, material: e.target.value }))
+                        }
+                        placeholder={t('workspace.orderBar.materialPlaceholder')}
                         className={`w-full pl-2.5 pr-8 py-1 text-xs font-bold rounded-lg border transition-all ${
                           settings.isMaterialLocked
                             ? 'bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed select-none'
@@ -670,17 +817,17 @@ export default function App() {
                         disabled={settings.materialLockSource === 'file'}
                         title={
                           settings.materialLockSource === 'file'
-                            ? 'Заблокировано источником остатков (CSV/XML). Ручное снятие блокировки запрещено.'
+                            ? t('workspace.orderBar.lockFileTitle')
                             : settings.isMaterialLocked
-                            ? 'Заблокировано вручную. Нажмите, чтобы разблокировать.'
-                            : 'Разблокировано. Нажмите, чтобы заблокировать наименование.'
+                              ? t('workspace.orderBar.lockManualTitle')
+                              : t('workspace.orderBar.unlockedTitle')
                         }
                         className={`absolute right-1 p-1 rounded-md transition-colors ${
                           settings.materialLockSource === 'file'
                             ? 'text-amber-600 bg-amber-50 cursor-not-allowed opacity-90'
                             : settings.isMaterialLocked
-                            ? 'text-blue-600 hover:bg-blue-50 cursor-pointer'
-                            : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer'
+                              ? 'text-blue-600 hover:bg-blue-50 cursor-pointer'
+                              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer'
                         }`}
                       >
                         {settings.isMaterialLocked ? (
@@ -693,15 +840,12 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Block 1: «Есть» (Склад) + «Осталось» */}
+                {/* Block 1: Stock + Stock left */}
                 <DynamicInputBlock
-                  title="Есть"
-                  companionTitle="Осталось"
+                  mode="stock"
                   items={stockItems}
                   setItems={setStockItems}
                   companionItems={solution?.remainingWarehouseStock || []}
-                  usedOrPlacedColHeader="Использовано"
-                  remainingColHeader="Не использов."
                   currentMaterial={settings.material}
                   onMaterialChange={handleMaterialChange}
                   onUnlockMaterial={() =>
@@ -718,17 +862,16 @@ export default function App() {
                     setPasteTarget('stock');
                     setIsPasteModalOpen(true);
                   }}
+                  validationErrors={calcValidation.errors}
+                  validationAttempt={validationAttempt}
                 />
 
-                {/* Block 3: «Нужно» (Спецификация) + «Не сделано» */}
+                {/* Block 2: Parts needed + Unplaced parts */}
                 <DynamicInputBlock
-                  title="Нужно"
-                  companionTitle="Не сделано"
+                  mode="demand"
                   items={demandItems}
                   setItems={setDemandItems}
                   companionItems={solution?.unplacedDemand || []}
-                  usedOrPlacedColHeader="Разложено"
-                  remainingColHeader="Не разложено"
                   currentMaterial={settings.material}
                   isLocked={isDemandLocked}
                   onRequestUnlock={() => setShowDemandUnlockConfirm(true)}
@@ -739,9 +882,11 @@ export default function App() {
                     setPasteTarget('demand');
                     setIsPasteModalOpen(true);
                   }}
+                  validationErrors={calcValidation.errors}
+                  validationAttempt={validationAttempt}
                 />
 
-                {/* Requirement 4: Confirmation modal before unlocking and modifying НУЖНО */}
+                {/* Confirmation modal before unlocking and modifying Parts needed */}
                 {showDemandUnlockConfirm && (
                   <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
                     <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
@@ -751,16 +896,18 @@ export default function App() {
                         </div>
                         <div>
                           <h3 className="text-base font-extrabold text-slate-900 leading-tight">
-                            Разблокировка спецификации
+                            {t('modal.unlock.title')}
                           </h3>
                           <span className="text-xs text-slate-500">
-                            Очистка вариантов и пересчет эталонов
+                            {t('modal.unlock.subtitle')}
                           </span>
                         </div>
                       </div>
 
                       <p className="text-xs text-slate-600 leading-relaxed mb-5">
-                        Изменение спецификации <strong>«НУЖНО»</strong> приведет к удалению всех вариантов из сравнительной таблицы и обязательному пересчету эталонов. Вы уверены, что хотите разблокировать спецификацию?
+                        {t('modal.unlock.descriptionPrefix')}
+                        <strong>{t('modal.unlock.descriptionTarget')}</strong>
+                        {t('modal.unlock.descriptionSuffix')}
                       </p>
 
                       <div className="flex items-center justify-end gap-2.5">
@@ -769,7 +916,7 @@ export default function App() {
                           onClick={() => setShowDemandUnlockConfirm(false)}
                           className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                         >
-                          Отмена
+                          {t('modal.unlock.cancel')}
                         </button>
                         <button
                           type="button"
@@ -782,7 +929,7 @@ export default function App() {
                           }}
                           className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-500 rounded-xl transition-colors cursor-pointer shadow-sm"
                         >
-                          Разблокировать и очистить варианты
+                          {t('modal.unlock.confirm')}
                         </button>
                       </div>
                     </div>
@@ -821,7 +968,7 @@ export default function App() {
                   id: r.id,
                   patternIndex: r.barIndex,
                   stockBarId: 's1',
-                  stockName: `Профиль ${r.barSize} мм`,
+                  stockName: `${t('table.export.defaultProfileName')} ${r.barSize} ${t('common.units.mm')}`,
                   stockLength: r.barSize,
                   trimStart: rowWb.trimMm,
                   trimEnd: 0,
@@ -830,7 +977,7 @@ export default function App() {
                     Array.from({ length: p.count }).map((_, cIdx) => ({
                       id: `${r.id}_${p.length}_${cIdx}`,
                       partId: `part_${p.length}`,
-                      mark: `Д-${p.length}`,
+                      mark: t('print.fallbacks.partMark', { length: p.length }),
                       length: p.length,
                       startOffset: 0,
                       endOffset: 0,
@@ -862,7 +1009,7 @@ export default function App() {
               overallEfficiencyPercent: solution.overallKIM,
               unfulfilledDemand: solution.unplacedDemand.map((u) => ({
                 partId: `u_${u.length}`,
-                mark: `Д-${u.length}`,
+                mark: t('print.fallbacks.partMark', { length: u.length }),
                 length: u.length,
                 requested: u.quantity,
                 fulfilled: 0,
@@ -879,8 +1026,8 @@ export default function App() {
               trimEnd: 0,
               minReusableLength: settings.reusableRemnantMin,
               strategy: settings.optimizationGoal,
-              projectName: settings.orderNumber || 'Заказ',
-              materialName: settings.material || 'Профиль',
+              projectName: settings.orderNumber || t('print.fallbacks.projectFallback'),
+              materialName: settings.material || t('table.export.defaultProfileName'),
               orderNumber: settings.orderNumber || '1',
               reusableRemnantMin: settings.reusableRemnantMin,
               cutAngle45: settings.cutAngle45,
@@ -891,14 +1038,14 @@ export default function App() {
             }}
             demands={demandItems.map((d, dIdx) => ({
               id: d.id,
-              mark: d.mark || `Д-${d.length}`,
+              mark: d.mark || t('print.fallbacks.partMark', { length: d.length }),
               length: d.length,
               quantity: d.quantity,
               color: d.color || getDefaultDemandColor(dIdx, d.length),
             }))}
             stocks={stockItems.map((s) => ({
               id: s.id,
-              name: `Профиль ${s.length} мм`,
+              name: `${t('table.export.defaultProfileName')} ${s.length} ${t('common.units.mm')}`,
               length: s.length,
               availableQuantity: s.quantity,
               isRemnant:
@@ -940,6 +1087,7 @@ export default function App() {
         calcTriggerNonce={calcTriggerNonce}
         stockItems={stockItems}
         demandItems={demandItems}
+        onValidationFailed={handleValidationFailed}
       />
 
       {/* Paste from Excel Clipboard Modal */}
@@ -947,7 +1095,9 @@ export default function App() {
         isOpen={isPasteModalOpen}
         onClose={() => setIsPasteModalOpen(false)}
         onImport={handleImportClipboard}
-        targetTitle={pasteTarget === 'stock' ? 'Есть (Склад)' : 'Нужно (Спецификация)'}
+        targetTitle={
+          pasteTarget === 'stock' ? t('paste.targets.stock') : t('paste.targets.demand')
+        }
       />
 
       {/* Feedback and Crypto Donation Modal */}
@@ -960,17 +1110,93 @@ export default function App() {
       <AuditTelemetryModal
         isOpen={isAuditModalOpen}
         onClose={() => setIsAuditModalOpen(false)}
-        runs={savedRuns.length > 0 ? savedRuns : (solution ? [{
-          id: 'run_current',
-          index: 1,
-          title: 'Текущий расчет',
-          timestamp: Date.now(),
-          settings,
-          solution,
-        }] : [])}
+        runs={
+          savedRuns.length > 0
+            ? savedRuns
+            : solution
+              ? [
+                  {
+                    id: 'run_current',
+                    index: 1,
+                    title: LEGACY_AUDIT_CURRENT_RUN_TITLE,
+                    timestamp: Date.now(),
+                    settings,
+                    solution,
+                  },
+                ]
+              : []
+        }
         activeRunId={savedRuns[savedRuns.length - 1]?.id || 'run_current'}
         onClearHistory={() => setSavedRuns([])}
       />
+
+      {/* Validation Error / Non-Blocking Warning Alert Toast */}
+      {validationBanner && (() => {
+        const bannerContent =
+          validationBanner.type === 'error'
+            ? validationBanner.errors.length > 0
+              ? formatValidationErrorsSummary(
+                  validationBanner.errors,
+                  t,
+                  validationBanner.maxLines
+                )
+              : {
+                  lines: validationBanner.disabledFallback
+                    ? [formatDisabledReason(validationBanner.disabledFallback, t)]
+                    : [],
+                  remainingCount: 0,
+                }
+            : {
+                lines: validationBanner.warnings.map((w) => formatValidationWarning(w, t)),
+                remainingCount: 0,
+              };
+
+        return (
+          <div
+            role="alert"
+            className={`fixed bottom-5 right-5 z-[70] max-w-md w-[calc(100vw-2.5rem)] rounded-xl border shadow-xl p-3.5 text-xs animate-in fade-in slide-in-from-bottom-2 duration-150 ${
+              validationBanner.type === 'error'
+                ? 'bg-rose-50 border-rose-300 text-rose-950'
+                : 'bg-amber-50 border-amber-300 text-amber-950'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {validationBanner.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              )}
+              <div className="flex-1 min-w-0">
+                <div className="font-bold mb-1">
+                  {validationBanner.type === 'error'
+                    ? t('toast.validation.errorTitle')
+                    : t('toast.validation.warningTitle')}
+                </div>
+                <ul className="space-y-0.5 text-[11px] leading-snug">
+                  {bannerContent.lines.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                  {bannerContent.remainingCount > 0 && (
+                    <li className="font-semibold text-rose-700">
+                      {t('toast.validation.andMore', {
+                        count: bannerContent.remainingCount,
+                      })}
+                    </li>
+                  )}
+                </ul>
+              </div>
+              <button
+                type="button"
+                onClick={() => setValidationBanner(null)}
+                aria-label={t('toast.validation.closeAria')}
+                className="p-0.5 rounded hover:bg-black/5 text-slate-500 hover:text-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

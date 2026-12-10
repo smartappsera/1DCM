@@ -1,5 +1,7 @@
 import React from 'react';
 import { Scale, ChevronRight } from 'lucide-react';
+import { useI18n } from '../i18n';
+import { formatNumber } from '../utils/numberFormat';
 
 interface CalculationSpoilerProps {
   runsCount: number;
@@ -12,16 +14,18 @@ export const CalculationSpoiler: React.FC<CalculationSpoilerProps> = ({
   activeKIM,
   onOpen,
 }) => {
+  const { t, locale } = useI18n();
+
   return (
     <aside
       onClick={onOpen}
       className="no-print w-12 h-full bg-blue-50/90 hover:bg-blue-100/90 border-r border-blue-200 flex flex-col items-center py-3.5 shrink-0 z-20 cursor-pointer transition-colors group select-none shadow-2xs relative notranslate"
       translate="no"
-      title={`Сравнение расчетов (${runsCount} вар.) — нажать для открытия`}
+      title={t('calculation.spoiler.tooltip', { count: runsCount })}
     >
       <div
         className="p-1.5 rounded-lg text-blue-700 group-hover:bg-blue-200/80 transition-colors"
-        title="Развернуть сравнение расчетов"
+        title={t('calculation.spoiler.expandTitle')}
       >
         <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
       </div>
@@ -36,14 +40,14 @@ export const CalculationSpoiler: React.FC<CalculationSpoilerProps> = ({
 
       <div className="flex-1 flex items-center justify-center my-4">
         <span className="[writing-mode:vertical-lr] rotate-180 text-xs font-bold uppercase tracking-wider text-blue-900 group-hover:text-blue-950 transition-colors whitespace-nowrap">
-          Сравнение расчетов
+          {t('calculation.spoiler.label')}
         </span>
       </div>
 
       {activeKIM !== undefined && (
         <div className="mb-1">
           <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-100/90 px-1 py-0.5 rounded border border-emerald-300">
-            {activeKIM.toFixed(1)}%
+            {locale === 'ru' ? activeKIM.toFixed(1) : formatNumber(activeKIM, 1, locale)}%
           </span>
         </div>
       )}

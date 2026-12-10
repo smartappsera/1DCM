@@ -182,8 +182,9 @@ export function executePassRange(
       ctx.onProgress?.({
         stage: 3,
         totalStages: 3,
-        stageName: 'Формирование деловых остатков',
-        stageStepName: `Подготовка подзаказа (${totalPasses} проходов)`,
+        stageCode: 'shapingRemnants',
+        stageStepCode: 'preparingSuborder',
+        stageStepParams: { totalPasses },
         percent: 65,
         placedParts: 0,
         totalParts: ctx.totalPartsCount,
@@ -200,7 +201,7 @@ export function executePassRange(
       ctx.onProgress?.({
         stage: 1,
         totalStages: 3,
-        stageName: 'Анализ спецификации и подготовка заготовок',
+        stageCode: 'preparing',
         percent: 5,
         placedParts: 0,
         totalParts: ctx.totalPartsCount,
@@ -214,8 +215,10 @@ export function executePassRange(
       ctx.onProgress?.({
         stage: 2,
         totalStages: 3,
-        stageName: `Многопроходный подбор схем реза (0/${totalPasses})`,
-        stageStepName: `Запуск поиска (${totalPasses} проходов)`,
+        stageCode: 'multiPassSearch',
+        stageParams: { viewed: 0, total: totalPasses },
+        stageStepCode: 'launchingSearch',
+        stageStepParams: { totalPasses },
         percent: 5,
         placedParts: 0,
         totalParts: ctx.totalPartsCount,
@@ -636,12 +639,20 @@ export function executePassRange(
           ctx.onProgress({
             stage: isShaping ? 3 : 2,
             totalStages: 3,
-            stageName: isShaping
-              ? 'Формирование деловых остатков'
-              : `Многопроходный подбор схем реза (${passesEvaluated}/${totalPasses})`,
-            stageStepName: isShaping
-              ? `Проход ${passesEvaluated} из ${totalPasses} · карт ${activeMetrics.uniqueCardsCount} · КИМ ${activeMetrics.overallKIM}%`
-              : `Поиск комбинаций: карт ${activeMetrics.uniqueCardsCount} · КИМ ${activeMetrics.overallKIM}%`,
+            stageCode: isShaping ? 'shapingRemnants' : 'multiPassSearch',
+            ...(isShaping ? {} : { stageParams: { viewed: passesEvaluated, total: totalPasses } }),
+            stageStepCode: isShaping ? 'shapingPassProgress' : 'searchingCombinations',
+            stageStepParams: isShaping
+              ? {
+                  passesEvaluated,
+                  totalPasses,
+                  uniqueCardsCount: activeMetrics.uniqueCardsCount,
+                  overallKIM: activeMetrics.overallKIM,
+                }
+              : {
+                  uniqueCardsCount: activeMetrics.uniqueCardsCount,
+                  overallKIM: activeMetrics.overallKIM,
+                },
             percent: pct,
             placedParts: Math.max(0, placed),
             totalParts: ctx.totalPartsCount,
@@ -749,12 +760,20 @@ export function executePassRange(
         ctx.onProgress({
           stage: isShaping ? 3 : 2,
           totalStages: 3,
-          stageName: isShaping
-            ? 'Формирование деловых остатков'
-            : `Многопроходный подбор схем реза (${passesEvaluated}/${totalPasses})`,
-          stageStepName: isShaping
-            ? `Проход ${passesEvaluated} из ${totalPasses} · карт ${activeMetrics.uniqueCardsCount} · КИМ ${activeMetrics.overallKIM}%`
-            : `Поиск комбинаций: карт ${activeMetrics.uniqueCardsCount} · КИМ ${activeMetrics.overallKIM}%`,
+          stageCode: isShaping ? 'shapingRemnants' : 'multiPassSearch',
+          ...(isShaping ? {} : { stageParams: { viewed: passesEvaluated, total: totalPasses } }),
+          stageStepCode: isShaping ? 'shapingPassProgress' : 'searchingCombinations',
+          stageStepParams: isShaping
+            ? {
+                passesEvaluated,
+                totalPasses,
+                uniqueCardsCount: activeMetrics.uniqueCardsCount,
+                overallKIM: activeMetrics.overallKIM,
+              }
+            : {
+                uniqueCardsCount: activeMetrics.uniqueCardsCount,
+                overallKIM: activeMetrics.overallKIM,
+              },
           percent: pct,
           placedParts: Math.max(0, placed),
           totalParts: ctx.totalPartsCount,
@@ -1093,7 +1112,7 @@ function executeMultiStrategyBasePasses(
   ctx.onProgress?.({
     stage: 1,
     totalStages: 3,
-    stageName: 'Анализ спецификации и подготовка заготовок',
+    stageCode: 'preparing',
     percent: 5,
     placedParts: 0,
     totalParts: ctx.totalPartsCount,
@@ -1542,8 +1561,13 @@ function executeMultiStrategyBasePasses(
           ctx.onProgress?.({
             stage: 2,
             totalStages: 3,
-            stageName: `Многопроходный подбор схем реза (${currentPass}/${totalPasses})`,
-            stageStepName: `Поиск комбинаций: карт ${activeMetrics.uniqueCardsCount} · КИМ ${activeMetrics.overallKIM}%`,
+            stageCode: 'multiPassSearch',
+            stageParams: { viewed: currentPass, total: totalPasses },
+            stageStepCode: 'searchingCombinations',
+            stageStepParams: {
+              uniqueCardsCount: activeMetrics.uniqueCardsCount,
+              overallKIM: activeMetrics.overallKIM,
+            },
             percent: pct,
             placedParts: Math.max(0, placed),
             totalParts: ctx.totalPartsCount,
@@ -1747,8 +1771,13 @@ export const Step2OptPostProcess: PipelineStep = (
     ctx.onProgress?.({
       stage: 3,
       totalStages: 3,
-      stageName: 'Локальная переупаковка 2-Opt',
-      stageStepName: `Локальная переупаковка 2-Opt (раунд ${round + 1}/${maxRounds}) · Карт: ${currentState.metrics.uniqueCardsCount}`,
+      stageCode: 'twoOpt',
+      stageStepCode: 'twoOptRound',
+      stageStepParams: {
+        round: round + 1,
+        maxRounds,
+        uniqueCardsCount: currentState.metrics.uniqueCardsCount,
+      },
       percent: isPreShapingStage3
         ? 65
         : Math.min(94, 90 + Math.round(((round + 1) / maxRounds) * 4)),
@@ -2077,7 +2106,7 @@ export const StepOptimizeWaste: PipelineStep = (
         // Re-nest using single-profile material-minimizing packing
         const reNestStrategy: CuttingStrategy = {
           type: 'min_material',
-          name: 'Минимум материала (контроль заполнения)',
+          nameCode: 'min_material_fill_control',
           allowPatternSplitting: true,
           score: (cards, metrics, sCtx) => {
             if (metrics.unplacedCount > 0) {
@@ -2330,8 +2359,12 @@ export const StepConsolidateSetups: PipelineStep = (
     ctx.onProgress?.({
       stage: 3,
       totalStages: 3,
-      stageName: 'Консолидация хвостов и схлопывание карт',
-      stageStepName: `Схлопывание карт хвостов (итерация ${iter + 1}/6 · карт: ${currentState.metrics.uniqueCardsCount})`,
+      stageCode: 'consolidatingTails',
+      stageStepCode: 'collapsingTailCards',
+      stageStepParams: {
+        iter: iter + 1,
+        uniqueCardsCount: currentState.metrics.uniqueCardsCount,
+      },
       percent: isPreShapingStage3 ? 65 : Math.min(98, 94 + Math.round(((iter + 1) / 6) * 4)),
       placedParts: ctx.totalPartsCount - currentState.metrics.unplacedCount,
       totalParts: ctx.totalPartsCount,

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export interface HelpHintProps {
   text: string;
@@ -10,10 +11,12 @@ export interface HelpHintProps {
 
 export const HelpHint: React.FC<HelpHintProps> = ({
   text,
-  ariaLabel = 'Пояснение',
+  ariaLabel,
   iconSizeClass = 'w-3.5 h-3.5',
   className = '',
 }) => {
+  const { t } = useI18n();
+  const resolvedAriaLabel = ariaLabel ?? t('common.helpHintAriaLabel');
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const [isTapped, setIsTapped] = useState(false);
@@ -116,7 +119,7 @@ export const HelpHint: React.FC<HelpHintProps> = ({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         aria-expanded={isOpen}
         aria-describedby={isOpen ? tooltipId : undefined}
         onPointerDown={(e) => {

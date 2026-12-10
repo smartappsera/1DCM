@@ -94,6 +94,27 @@ export function myGcd(a: number, b: number): number {
 }
 
 /**
+ * Computes auto batch size N >= 2 as the smallest integer divisor > 1 of GCD(active demand quantities);
+ * returns 2 when GCD <= 1 or no active items exist.
+ */
+export function resolveAutoBatchSizeFromDemand(
+  demandInput: readonly { length: number; quantity: number }[]
+): number {
+  let g = 0;
+  for (let i = 0; i < demandInput.length; i++) {
+    const d = demandInput[i];
+    if (d.length > 0 && d.quantity > 0) {
+      g = g === 0 ? Math.round(d.quantity) : myGcd(g, d.quantity);
+    }
+  }
+  if (g <= 1) return 2;
+  for (let div = 2; div * div <= g; div++) {
+    if (g % div === 0) return div;
+  }
+  return g;
+}
+
+/**
  * In-place sorting heuristic on a slice arr[0..len-1] to avoid array allocations in hot loops.
  */
 export function sortLongArrayInPlace(arr: number[], len: number, sortMode = 1): void {

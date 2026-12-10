@@ -1,7 +1,12 @@
+import { tFor, type Locale } from '../i18n';
+
 /**
  * Parse clipboard text copied from Excel (tab-separated or semicolon-separated)
  */
-export function parseExcelClipboardText(text: string): {
+export function parseExcelClipboardText(
+  text: string,
+  locale: Locale = 'ru'
+): {
   mark: string;
   length: number;
   quantity: number;
@@ -49,13 +54,13 @@ export function parseExcelClipboardText(text: string): {
       // First column is length
       length = num1;
       qty = !isNaN(num2) && num2 > 0 ? num2 : 1;
-      mark = cleanCols[2] || `Деталь_${parsedItems.length + 1}`;
+      mark = cleanCols[2] || `${tFor(locale, 'paste.defaultPartPrefix')}${parsedItems.length + 1}`;
       notes = cleanCols[3] || '';
     }
 
     if (length > 0) {
       parsedItems.push({
-        mark: mark || `Поз.${parsedItems.length + 1}`,
+        mark: mark || `${tFor(locale, 'paste.defaultItemPrefix')}${parsedItems.length + 1}`,
         length,
         quantity: Math.max(1, Math.round(qty)),
         notes,

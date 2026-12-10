@@ -1,3 +1,4 @@
+import type { EngineErrorCode } from '../types/cutting';
 import {
   CutContext,
   CuttingStrategy,
@@ -47,7 +48,8 @@ export type PassWorkerOutMessage =
       payload: {
         jobId: number;
         chunkId?: number;
-        message: string;
+        code: EngineErrorCode;
+        detail?: string;
       };
     };
 
@@ -78,7 +80,8 @@ self.onmessage = (e: MessageEvent<PassWorkerInMessage>) => {
         type: 'ERROR',
         payload: {
           jobId,
-          message: err instanceof Error ? err.message : 'Ошибка инициализации рабочего потока',
+          code: 'passWorkerInitError',
+          detail: err instanceof Error ? err.message : undefined,
         },
       };
       self.postMessage(reply);
@@ -94,7 +97,7 @@ self.onmessage = (e: MessageEvent<PassWorkerInMessage>) => {
         payload: {
           jobId,
           chunkId,
-          message: 'Контекст рабочего потока не инициализирован для текущей задачи',
+          code: 'passWorkerNotInitialized',
         },
       };
       self.postMessage(reply);
@@ -120,7 +123,8 @@ self.onmessage = (e: MessageEvent<PassWorkerInMessage>) => {
         payload: {
           jobId,
           chunkId,
-          message: err instanceof Error ? err.message : 'Ошибка выполнения диапазона проходов',
+          code: 'passWorkerRangeError',
+          detail: err instanceof Error ? err.message : undefined,
         },
       };
       self.postMessage(reply);

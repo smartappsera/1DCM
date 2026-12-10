@@ -4,6 +4,7 @@
  * Каждый кейс: фиксированные входные данные + пороги. FAIL = регрессия.
  */
 import type { AppSettings, DemandItem, FullOptimizationSolution, StockItem } from '../../types/cutting';
+import { tFor } from '../../i18n';
 import {
   computeCuttingIndexFromSolution,
   computeCuttingIndexScale,
@@ -12,6 +13,7 @@ import {
   runBalanceSuite,
   solveLinearCutting,
 } from '../cuttingEngine';
+import { formatBalanceTimingLabel, formatSuiteItem } from '../engineMessages';
 
 import {
   MinimizeBalanceStrategy,
@@ -346,8 +348,8 @@ export async function runBenchmarkAsync(options: BenchmarkOptions = {}): Promise
       if (bc.minVariants !== undefined && variants.length < bc.minVariants) {
         errs.push(`вариантов ${variants.length} < ${bc.minVariants}`);
       }
-      if (variants.length === 1 && variants[0].title !== 'Баланс') {
-        errs.push(`подпись единственного варианта "${variants[0].title}" != "Баланс"`);
+      if (variants.length === 1 && variants[0].code !== 'balanceSingle') {
+        errs.push(`код единственного варианта "${variants[0].code}" != "balanceSingle"`);
       }
       if (bc.maxLastCards !== undefined && last.rows.length > bc.maxLastCards) {
         errs.push(`последний вариант карт ${last.rows.length} > ${bc.maxLastCards}`);
@@ -379,7 +381,8 @@ export async function runBenchmarkAsync(options: BenchmarkOptions = {}): Promise
       }
       for (const t of res.timings) {
         if (t.stockMm > t.capMm) {
-          errs.push(`${t.label}: расход ${t.stockMm} > cap ${t.capMm}`);
+          const tLabel = formatBalanceTimingLabel(t, (k, p) => tFor('ru', k, p), 'ru');
+          errs.push(`${tLabel}: расход ${t.stockMm} > cap ${t.capMm}`);
         }
       }
       if (res.timings.length > 9) {
@@ -395,16 +398,21 @@ export async function runBenchmarkAsync(options: BenchmarkOptions = {}): Promise
 
     if (errs.length) failed++;
     const status = errs.length ? 'FAIL' : warns.length ? 'WARN' : 'ok  ';
+    const ruTranslate = (k: Parameters<typeof tFor>[1], p?: Parameters<typeof tFor>[2]) => tFor('ru', k, p);
     const variantsSummary = variants
       .map((v) => {
         const idx =
           v.solution.cuttingIndex ??
           computeCuttingIndexFromSolution(v.solution, bc.stock, bc.settings.targetRemnantMinLength ?? 1500).cuttingIndex;
-        return `[${v.title}: ${v.solution.totalBarsUsed} хл., ${v.solution.rows.length} карт, ${v.solution.totalStockLength} мм, инд ${computeCuttingIndexScale(idx)} (${idx.toFixed(3)})]`;
+        const vTitle = formatSuiteItem(v, ruTranslate, 'ru').title;
+        return `[${vTitle}: ${v.solution.totalBarsUsed} хл., ${v.solution.rows.length} карт, ${v.solution.totalStockLength} мм, инд ${computeCuttingIndexScale(idx)} (${idx.toFixed(3)})]`;
       })
       .join(' -> ');
     const timingsSummary = res.timings
-      .map((t) => `${t.label}: ${Math.round(t.durationMs)}мс (${t.bars} хл./${t.cards} к., cap ${t.capMm})`)
+      .map((t) => {
+        const tLabel = formatBalanceTimingLabel(t, ruTranslate, 'ru');
+        return `${tLabel}: ${Math.round(t.durationMs)}мс (${t.bars} хл./${t.cards} к., cap ${t.capMm})`;
+      })
       .join('; ');
     const note = [...errs, ...warns].join('; ');
     log(
@@ -669,7 +677,7 @@ export async function runBenchmarkAsync(options: BenchmarkOptions = {}): Promise
           kerfLoss: 0,
           trimLoss: 0,
           isReusable: reusableLen > 0,
-          wasteLabel: 'Остат',
+          wasteCode: 'reusableMedium',
           efficiency: ((4000 + reusableLen) / 6000) * 100,
           layoutItems: [],
         },

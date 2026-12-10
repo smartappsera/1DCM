@@ -13,6 +13,10 @@ import {
 } from 'lucide-react';
 import { CalculationRun } from './CalculationProgressModal';
 import { getSolutionWasteBreakdown } from '../utils/wasteBreakdown';
+import { useI18n } from '../i18n';
+import { formatCalculationRunDisplay } from '../utils/engineMessages';
+import { LEGACY_AUDIT_CURRENT_RUN_TITLE } from '../constants/defaultData';
+import { formatNumber } from '../utils/numberFormat';
 
 interface AuditTelemetryModalProps {
   isOpen: boolean;
@@ -31,9 +35,29 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
   onSelectRun,
   onClearHistory,
 }) => {
+  const { t, plural, locale } = useI18n();
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const formatAuditRunDisplay = (run: CalculationRun) => {
+    const disp = formatCalculationRunDisplay(run, t, locale);
+    if (run.id === 'run_current' || run.title === LEGACY_AUDIT_CURRENT_RUN_TITLE) {
+      return { ...disp, title: t('audit.currentRunTitle') };
+    }
+    return disp;
+  };
+
+  const fmtDec = (val: number, decimals: number) =>
+    locale === 'ru' ? val.toFixed(decimals) : formatNumber(val, decimals, locale);
+
+  const fmtRawOrLocale = (val: number) => {
+    if (locale === 'ru') return String(val);
+    const decimals = Number.isInteger(val) ? 0 : (String(val).split('.')[1] || '').length;
+    return formatNumber(val, decimals, locale);
+  };
+
+  const timeLocale = locale === 'en' ? 'en-US' : 'ru-RU';
 
   // Runs with valid solutions, reversed for chronological history
   const historyRuns = runs.filter((r) => r.solution);
@@ -51,11 +75,12 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
       totalRunsCount: historyRuns.length,
       runs: historyRuns.map((r) => {
         const wb = getSolutionWasteBreakdown(r.solution);
+        const runDisp = formatAuditRunDisplay(r);
         return {
           id: r.id,
           index: r.index,
-          title: r.title,
-          badge: r.badge,
+          title: runDisp.title,
+          badge: runDisp.badge,
           timestamp: new Date(r.timestamp).toISOString(),
           settings: r.settings,
           summary: {
@@ -87,41 +112,42 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
 
   const handleExportCSV = () => {
     const headers = [
-      'ID',
-      'Название',
-      'Время (мс)',
-      'Этап 1 Подготовка (мс)',
-      'Этап 2 Поиск (мс)',
-      'Этап 3 2-Opt (мс)',
-      'КИМ (%)',
-      'Комбинаций',
-      'Проходов',
-      'Отсечено проходов',
-      'Память JS (МБ)',
-      'Скорость (дет/сек)',
-      'Потоков',
-      'Чанков',
-      'Среда',
+      t('audit.csv.id'),
+      t('audit.csv.name'),
+      t('audit.csv.timeMs'),
+      t('audit.csv.stage1Ms'),
+      t('audit.csv.stage2Ms'),
+      t('audit.csv.stage3Ms'),
+      t('audit.csv.kimPct'),
+      t('audit.csv.combinations'),
+      t('audit.csv.passes'),
+      t('audit.csv.prunedPasses'),
+      t('audit.csv.memoryMb'),
+      t('audit.csv.speedPartsSec'),
+      t('audit.csv.threads'),
+      t('audit.csv.chunks'),
+      t('audit.csv.environment'),
     ];
 
     const rows = historyRuns.map((r) => {
-      const t = r.solution.telemetry;
+      const tele = r.solution.telemetry;
+      const runDisp = formatAuditRunDisplay(r);
       return [
         `"${r.id}"`,
-        `"${r.title}"`,
+        `"${runDisp.title}"`,
         r.solution.calculationTimeMs,
-        t?.stageTimingsMs.stage1Init ?? 0,
-        t?.stageTimingsMs.stage2Search ?? 0,
-        t?.stageTimingsMs.stage3Refine ?? 0,
+        tele?.stageTimingsMs.stage1Init ?? 0,
+        tele?.stageTimingsMs.stage2Search ?? 0,
+        tele?.stageTimingsMs.stage3Refine ?? 0,
         r.solution.overallKIM,
-        t?.totalCombinationsChecked ?? 0,
-        t?.passesEvaluated ?? 0,
-        t?.prunedPasses ?? 0,
-        t?.memoryUsedMb ?? 'N/A',
-        t?.throughputPartsPerSecond ?? 0,
-        t?.workerThreadCount ?? 1,
-        t?.chunksProcessed ?? 0,
-        t?.environment ?? 'client_worker',
+        tele?.totalCombinationsChecked ?? 0,
+        tele?.passesEvaluated ?? 0,
+        tele?.prunedPasses ?? 0,
+        tele?.memoryUsedMb ?? 'N/A',
+        tele?.throughputPartsPerSecond ?? 0,
+        tele?.workerThreadCount ?? 1,
+        tele?.chunksProcessed ?? 0,
+        tele?.environment ?? 'client_worker',
       ].join(';');
     });
 
@@ -147,14 +173,14 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-slate-900">
-                  Журнал аудита и телеметрии ресурсов
+                  {t('audit.title')}
                 </h2>
                 <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
                   Web Worker 60fps
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Фиксация процессорного времени, выделения памяти и вычислительной сложности алгоритма
+                {t('audit.subtitle')}
               </p>
             </div>
           </div>
@@ -163,7 +189,7 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
             <button
               type="button"
               onClick={handleExportJSON}
-              title="Экспорт детального журнала в JSON для отладки"
+              title={t('audit.actions.exportJsonTitle')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors cursor-pointer"
             >
               <FileCode2 className="w-3.5 h-3.5 text-blue-600" />
@@ -173,7 +199,7 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
             <button
               type="button"
               onClick={handleExportCSV}
-              title="Экспорт таблицы в Excel / CSV"
+              title={t('audit.actions.exportCsvTitle')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-emerald-600" />
@@ -184,7 +210,7 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
               <button
                 type="button"
                 onClick={onClearHistory}
-                title="Очистить историю расчетов"
+                title={t('audit.actions.clearHistoryTitle')}
                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
@@ -209,26 +235,42 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2">
                   <span className="text-xs uppercase font-bold text-slate-400 tracking-wider">
-                    Активный замер:
+                    {t('audit.activeRun.label')}
                   </span>
-                  <span className="text-sm font-bold text-slate-900">{activeRun.title}</span>
-                  {activeRun.badge && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                      {activeRun.badge}
-                    </span>
-                  )}
+                  {(() => {
+                    const activeDisp = formatAuditRunDisplay(activeRun);
+                    return (
+                      <>
+                        <span className="text-sm font-bold text-slate-900">{activeDisp.title}</span>
+                        {activeDisp.badge && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            {activeDisp.badge}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
                 <div className="text-xs text-slate-500 font-mono">
-                  Зафиксировано: {new Date(activeRun.timestamp).toLocaleTimeString()} · Среда:{' '}
+                  {t('audit.activeRun.recordedAt')}{' '}
+                  {new Date(activeRun.timestamp).toLocaleTimeString(timeLocale)} ·{' '}
+                  {t('audit.activeRun.envLabel')}{' '}
                   <span className="text-slate-800 font-semibold">
                     {telemetry?.environment === 'client_worker'
-                      ? 'Web Worker (фоновый поток)'
-                      : 'Основной поток'}
+                      ? t('audit.activeRun.envWorker')
+                      : t('audit.activeRun.envMain')}
                   </span>{' '}
-                  · Потоков: <span className="text-slate-800 font-semibold">{telemetry?.workerThreadCount ?? 1}</span>
+                  · {t('audit.activeRun.threadsLabel')}{' '}
+                  <span className="text-slate-800 font-semibold">
+                    {telemetry?.workerThreadCount ?? 1}
+                  </span>
                   {(telemetry?.chunksProcessed ?? 0) > 0 && (
                     <>
-                      {' '}· Чанков: <span className="text-slate-800 font-semibold">{telemetry?.chunksProcessed}</span>
+                      {' '}
+                      · {t('audit.activeRun.chunksLabel')}{' '}
+                      <span className="text-slate-800 font-semibold">
+                        {telemetry?.chunksProcessed}
+                      </span>
                     </>
                   )}
                 </div>
@@ -240,16 +282,21 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <div className="flex items-center justify-between text-slate-500 mb-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider">
-                      Время вычислений
+                      {t('audit.kpi.cpuTimeTitle')}
                     </span>
                     <Clock className="w-3.5 h-3.5 text-blue-600" />
                   </div>
                   <div className="text-xl font-mono font-extrabold text-slate-900 tabular-nums">
-                    {activeRun.solution.calculationTimeMs.toFixed(1)}{' '}
-                    <span className="text-xs font-normal text-slate-500">мс</span>
+                    {fmtDec(activeRun.solution.calculationTimeMs, 1)}{' '}
+                    <span className="text-xs font-normal text-slate-500">
+                      {t('print.units.ms')}
+                    </span>
                   </div>
                   <div className="text-[10px] text-slate-500 mt-1">
-                    {(activeRun.solution.calculationTimeMs / 1000).toFixed(2)} с чистого времени ЦПУ
+                    {t('audit.kpi.cpuPureTime', {
+                      sec: fmtDec(activeRun.solution.calculationTimeMs / 1000, 2),
+                      secUnit: t('print.units.sec'),
+                    })}
                   </div>
                 </div>
 
@@ -257,18 +304,26 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <div className="flex items-center justify-between text-slate-500 mb-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider">
-                      Память JS Heap
+                      {t('audit.kpi.memoryTitle')}
                     </span>
                     <HardDrive className="w-3.5 h-3.5 text-indigo-600" />
                   </div>
                   <div className="text-xl font-mono font-extrabold text-slate-900 tabular-nums">
-                    {telemetry?.memoryUsedMb !== undefined ? `${telemetry.memoryUsedMb}` : '—'}{' '}
-                    <span className="text-xs font-normal text-slate-500">МБ</span>
+                    {telemetry?.memoryUsedMb !== undefined
+                      ? fmtRawOrLocale(telemetry.memoryUsedMb)
+                      : '—'}{' '}
+                    <span className="text-xs font-normal text-slate-500">
+                      {t('print.units.mb')}
+                    </span>
                   </div>
                   <div className="text-[10px] text-slate-500 mt-1">
                     {telemetry?.memoryDeltaMb !== undefined
-                      ? `Дельта: ${telemetry.memoryDeltaMb > 0 ? '+' : ''}${telemetry.memoryDeltaMb} МБ`
-                      : 'Стабильный профиль кучи'}
+                      ? t('audit.kpi.memoryDelta', {
+                          sign: telemetry.memoryDeltaMb > 0 ? '+' : '',
+                          value: fmtRawOrLocale(telemetry.memoryDeltaMb),
+                          mb: t('print.units.mb'),
+                        })
+                      : t('audit.kpi.memoryStable')}
                   </div>
                 </div>
 
@@ -276,20 +331,28 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <div className="flex items-center justify-between text-slate-500 mb-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider">
-                      Комбинаций карт
+                      {t('audit.kpi.combinationsTitle')}
                     </span>
                     <Layers className="w-3.5 h-3.5 text-emerald-600" />
                   </div>
                   <div className="text-xl font-mono font-extrabold text-slate-900 tabular-nums">
-                    {(telemetry?.totalCombinationsChecked ?? activeRun.solution.rows.length).toLocaleString('ru-RU')}
+                    {formatNumber(
+                      telemetry?.totalCombinationsChecked ?? activeRun.solution.rows.length,
+                      0,
+                      locale
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-500 mt-1">
                     <div>
-                      {telemetry?.passesEvaluated ? `${telemetry.passesEvaluated} проходов поиска` : 'Быстрый проход'}
+                      {telemetry?.passesEvaluated
+                        ? plural('audit.kpi.passesEvaluated', telemetry.passesEvaluated)
+                        : t('audit.kpi.fastPass')}
                     </div>
                     {(telemetry?.prunedPasses ?? 0) > 0 && (
                       <div className="text-emerald-700 font-medium">
-                        из них отсечено: {telemetry?.prunedPasses}
+                        {t('audit.kpi.prunedPasses', {
+                          count: telemetry?.prunedPasses ?? 0,
+                        })}
                       </div>
                     )}
                   </div>
@@ -299,16 +362,21 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <div className="flex items-center justify-between text-slate-500 mb-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider">
-                      Скорость раскладки
+                      {t('audit.kpi.throughputTitle')}
                     </span>
                     <Zap className="w-3.5 h-3.5 text-amber-600" />
                   </div>
                   <div className="text-xl font-mono font-extrabold text-slate-900 tabular-nums">
-                    {telemetry?.throughputPartsPerSecond ?? 0}{' '}
-                    <span className="text-xs font-normal text-slate-500">дет/с</span>
+                    {locale === 'ru'
+                      ? (telemetry?.throughputPartsPerSecond ?? 0)
+                      : formatNumber(telemetry?.throughputPartsPerSecond ?? 0, 0, locale)}{' '}
+                    <span className="text-xs font-normal text-slate-500">
+                      {t('print.units.partsPerSec')}
+                    </span>
                   </div>
                   <div className="text-[10px] text-slate-500 mt-1">
-                    Потоков: {telemetry?.workerThreadCount ?? 1} · Чанков: {telemetry?.chunksProcessed ?? 0}
+                    {t('audit.activeRun.threadsLabel')} {telemetry?.workerThreadCount ?? 1} ·{' '}
+                    {t('audit.activeRun.chunksLabel')} {telemetry?.chunksProcessed ?? 0}
                   </div>
                 </div>
               </div>
@@ -317,9 +385,12 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
               {telemetry?.stageTimingsMs && (
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                    <span>Распределение времени по этапам расчета:</span>
+                    <span>{t('audit.timings.title')}</span>
                     <span className="font-mono text-slate-500 font-normal">
-                      Сумма: {activeRun.solution.calculationTimeMs.toFixed(1)} мс
+                      {t('audit.timings.sum', {
+                        ms: fmtDec(activeRun.solution.calculationTimeMs, 1),
+                        unit: t('print.units.ms'),
+                      })}
                     </span>
                   </div>
 
@@ -338,17 +409,29 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                           <div
                             style={{ width: `${p1}%` }}
                             className="bg-blue-500 h-full transition-all"
-                            title={`Этап 1: Подготовка и НОД (${t1} мс, ${p1}%)`}
+                            title={t('audit.timings.stage1Tooltip', {
+                              ms: fmtRawOrLocale(t1),
+                              unit: t('print.units.ms'),
+                              pct: p1,
+                            })}
                           />
                           <div
                             style={{ width: `${p2}%` }}
                             className="bg-indigo-600 h-full transition-all"
-                            title={`Этап 2: Многопроходный подбор (${t2} мс, ${p2}%)`}
+                            title={t('audit.timings.stage2Tooltip', {
+                              ms: fmtRawOrLocale(t2),
+                              unit: t('print.units.ms'),
+                              pct: p2,
+                            })}
                           />
                           <div
                             style={{ width: `${p3}%` }}
                             className="bg-emerald-500 h-full transition-all"
-                            title={`Этап 3: 2-Opt и сжатие (${t3} мс, ${p3}%)`}
+                            title={t('audit.timings.stage3Tooltip', {
+                              ms: fmtRawOrLocale(t3),
+                              unit: t('print.units.ms'),
+                              pct: p3,
+                            })}
                           />
                         </div>
 
@@ -356,19 +439,22 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                           <div className="flex items-center gap-1.5 text-slate-700">
                             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
                             <span>
-                              <strong>Этап 1 (Анализ):</strong> {t1.toFixed(1)} мс ({p1}%)
+                              <strong>{t('audit.timings.stage1Label')}</strong> {fmtDec(t1, 1)}{' '}
+                              {t('print.units.ms')} ({p1}%)
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 text-slate-700">
                             <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0" />
                             <span>
-                              <strong>Этап 2 (Поиск):</strong> {t2.toFixed(1)} мс ({p2}%)
+                              <strong>{t('audit.timings.stage2Label')}</strong> {fmtDec(t2, 1)}{' '}
+                              {t('print.units.ms')} ({p2}%)
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 text-slate-700">
                             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
                             <span>
-                              <strong>Этап 3 (2-Opt):</strong> {t3.toFixed(1)} мс ({p3}%)
+                              <strong>{t('audit.timings.stage3Label')}</strong> {fmtDec(t3, 1)}{' '}
+                              {t('print.units.ms')} ({p3}%)
                             </span>
                           </div>
                         </div>
@@ -383,9 +469,9 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
           {/* Historical Log Table */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-              <span>История расчетов текущей сессии ({historyRuns.length}):</span>
+              <span>{t('audit.history.title', { count: historyRuns.length })}</span>
               <span className="text-[11px] text-slate-400 font-normal">
-                Нажмите на строку для детального просмотра телеметрии
+                {t('audit.history.hint')}
               </span>
             </div>
 
@@ -393,22 +479,23 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
               <table className="w-full border-collapse whitespace-nowrap">
                 <thead>
                   <tr className="bg-slate-100 text-slate-700 border-b border-slate-200 text-left text-[11px] font-semibold">
-                    <th className="py-2.5 px-3">Вариант</th>
-                    <th className="py-2.5 px-3">Время создания</th>
-                    <th className="py-2.5 px-3 text-right">Время ЦПУ</th>
-                    <th className="py-2.5 px-3 text-right">КИМ</th>
-                    <th className="py-2.5 px-3 text-right">Комбинаций</th>
-                    <th className="py-2.5 px-3 text-right">Память JS</th>
-                    <th className="py-2.5 px-3 text-right">Скорость</th>
-                    <th className="py-2.5 px-3 text-right">Потоки / Чанки</th>
-                    <th className="py-2.5 px-3 text-center">Статус</th>
+                    <th className="py-2.5 px-3">{t('calculation.columns.index')}</th>
+                    <th className="py-2.5 px-3">{t('audit.history.colCreated')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('audit.history.colCpuTime')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('audit.history.colKim')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('audit.history.colCombinations')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('audit.history.colMemory')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('audit.history.colSpeed')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('audit.history.colThreadsChunks')}</th>
+                    <th className="py-2.5 px-3 text-center">{t('audit.history.colStatus')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {historyRuns.length > 0 ? (
                     historyRuns.map((r) => {
                       const isSelected = activeRun?.id === r.id;
-                      const t = r.solution.telemetry;
+                      const tele = r.solution.telemetry;
+                      const runDisp = formatAuditRunDisplay(r);
 
                       return (
                         <tr
@@ -425,42 +512,56 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                         >
                           <td className="py-2.5 px-3">
                             <div className="flex items-center gap-1.5">
-                              <span>{r.title}</span>
-                              {r.badge && (
+                              <span>{runDisp.title}</span>
+                              {runDisp.badge && (
                                 <span className="text-[9.5px] px-1.5 py-0.2 rounded border bg-slate-100 text-slate-600 border-slate-200">
-                                  {r.badge}
+                                  {runDisp.badge}
                                 </span>
                               )}
                             </div>
                           </td>
                           <td className="py-2.5 px-3 text-slate-500 font-mono text-[11px]">
-                            {new Date(r.timestamp).toLocaleTimeString()}
+                            {new Date(r.timestamp).toLocaleTimeString(timeLocale)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 tabular-nums">
-                            {r.solution.calculationTimeMs.toFixed(1)} мс
+                            {fmtDec(r.solution.calculationTimeMs, 1)} {t('print.units.ms')}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-700 tabular-nums">
-                            {r.solution.overallKIM.toFixed(2)}%
+                            {fmtDec(r.solution.overallKIM, 2)}%
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-slate-600 tabular-nums">
-                            {(t?.totalCombinationsChecked ?? r.solution.rows.length).toLocaleString('ru-RU')}
+                            {formatNumber(
+                              tele?.totalCombinationsChecked ?? r.solution.rows.length,
+                              0,
+                              locale
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-slate-600 tabular-nums">
-                            {t?.memoryUsedMb !== undefined ? `${t.memoryUsedMb} МБ` : '—'}
+                            {tele?.memoryUsedMb !== undefined
+                              ? `${fmtRawOrLocale(tele.memoryUsedMb)} ${t('print.units.mb')}`
+                              : '—'}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-slate-600 tabular-nums">
-                            {t?.throughputPartsPerSecond ? `${t.throughputPartsPerSecond} дет/с` : '—'}
+                            {tele?.throughputPartsPerSecond
+                              ? `${
+                                  locale === 'ru'
+                                    ? tele.throughputPartsPerSecond
+                                    : formatNumber(tele.throughputPartsPerSecond, 0, locale)
+                                } ${t('print.units.partsPerSec')}`
+                              : '—'}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-slate-600 tabular-nums">
-                            {t?.workerThreadCount ?? 1} / {t?.chunksProcessed ?? 0}
+                            {tele?.workerThreadCount ?? 1} / {tele?.chunksProcessed ?? 0}
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             {isSelected ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white shadow-2xs">
-                                Выбран
+                                {t('audit.history.statusSelected')}
                               </span>
                             ) : (
-                              <span className="text-[11px] text-slate-400">Просмотр</span>
+                              <span className="text-[11px] text-slate-400">
+                                {t('audit.history.statusView')}
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -469,7 +570,7 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
                   ) : (
                     <tr>
                       <td colSpan={9} className="py-6 text-center text-slate-400 text-xs">
-                        Нет сохраненных расчетов в текущей сессии
+                        {t('audit.history.empty')}
                       </td>
                     </tr>
                   )}
@@ -484,7 +585,7 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
           <div className="flex items-center gap-2">
             <Cpu className="w-4 h-4 text-blue-600" />
             <span>
-              Готовность к серверному профилированию: схема данных совместима с{' '}
+              {t('audit.footer.profilingNote')}
               <code className="px-1 py-0.5 bg-slate-200 rounded font-mono text-[10px] text-slate-800">
                 process.cpuUsage() / memoryUsage()
               </code>
@@ -496,10 +597,11 @@ export const AuditTelemetryModal: React.FC<AuditTelemetryModalProps> = ({
             onClick={onClose}
             className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold transition-colors cursor-pointer shadow-xs"
           >
-            Закрыть
+            {t('calculation.deficit.close')}
           </button>
         </div>
       </div>
     </div>
   );
 };
+

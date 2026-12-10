@@ -69,6 +69,7 @@ export {
   getColorForLength,
   getMemoryUsageMb,
   myGcd,
+  resolveAutoBatchSizeFromDemand,
   sortLongArray,
   sortLongArrayInPlace,
   DpScratchBuffer,

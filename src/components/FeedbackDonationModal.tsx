@@ -10,6 +10,7 @@ import {
   ExternalLink,
   CheckCircle2,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface FeedbackDonationModalProps {
   isOpen: boolean;
@@ -29,6 +30,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
   onClose,
   defaultTab = 'feedback',
 }) => {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<'feedback' | 'donation'>(defaultTab);
   const [cryptoNetwork, setCryptoNetwork] = useState<'TON' | 'TRC20'>('TON');
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
   const handleCopy = (text: string, fieldId: string, label: string) => {
     navigator.clipboard.writeText(text);
     setCopiedField(fieldId);
-    showToast(`✓ ${label} скопирован в буфер обмена`);
+    showToast(t('feedback.toasts.copied', { label }));
     setTimeout(() => {
       setCopiedField((prev) => (prev === fieldId ? null : prev));
     }, 2500);
@@ -79,27 +81,27 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
 
   const handleSendTelegram = () => {
     openExternalLink(getTelegramUrl());
-    showToast('Открываем чат в Telegram...');
+    showToast(t('feedback.toasts.openingTelegram'));
   };
 
   const handleOpenGmail = () => {
     const email = getEmailAddress();
-    const subject = encodeURIComponent('Линейный Раскрой — Обратная связь');
+    const subject = encodeURIComponent(t('feedback.emailSubject'));
     const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${email}&su=${subject}`;
     openExternalLink(gmailUrl);
-    showToast('Открываем черновик в веб-версии Gmail...');
+    showToast(t('feedback.toasts.openingGmail'));
   };
 
   const handleSendMailto = () => {
     const email = getEmailAddress();
-    const subject = encodeURIComponent('Линейный Раскрой — Обратная связь');
+    const subject = encodeURIComponent(t('feedback.emailSubject'));
     const mailtoUrl = `mailto:${email}?subject=${subject}`;
     openExternalLink(mailtoUrl);
-    showToast('Открываем почтовое приложение...');
+    showToast(t('feedback.toasts.openingMailClient'));
   };
 
   const handleCopyEmail = () => {
-    handleCopy(getEmailAddress(), 'email', 'Email адрес');
+    handleCopy(getEmailAddress(), 'email', t('feedback.copyLabels.email'));
   };
 
   return (
@@ -122,12 +124,12 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold leading-tight text-white">
-                {activeTab === 'feedback' ? 'Обратная связь' : 'Поддержать проект'}
+                {activeTab === 'feedback' ? t('feedback.tabs.feedback') : t('feedback.tabs.donation')}
               </h3>
               <p className="text-[11px] text-slate-400 leading-tight">
                 {activeTab === 'feedback'
-                  ? 'Предложения, вопросы и отчеты об ошибках'
-                  : 'Крипто-донат на развитие и поддержку сервиса'}
+                  ? t('feedback.subtitle.feedback')
+                  : t('feedback.subtitle.donation')}
               </p>
             </div>
           </div>
@@ -136,7 +138,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-            title="Закрыть (Esc)"
+            title={t('feedback.closeEscTitle')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -155,7 +157,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
               }`}
             >
               <MessageSquare className="w-4 h-4 text-blue-600" />
-              <span>Обратная связь</span>
+              <span>{t('feedback.tabs.feedback')}</span>
             </button>
 
             <button
@@ -168,7 +170,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
               }`}
             >
               <Heart className="w-4 h-4 text-rose-600 fill-current" />
-              <span>Поддержать проект</span>
+              <span>{t('feedback.tabs.donation')}</span>
             </button>
           </div>
         </div>
@@ -180,10 +182,10 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
             <div className="space-y-4 py-1">
               <div className="text-center max-w-md mx-auto">
                 <h4 className="text-base font-bold text-slate-900">
-                  Связаться с разработчиком
+                  {t('feedback.contact.title')}
                 </h4>
                 <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                  Если у вас есть идеи по улучшению сервиса, предложения по новому функционалу, вопросы по расчету или вы обнаружили ошибку — выберите удобный способ связи:
+                  {t('feedback.contact.description')}
                 </p>
               </div>
 
@@ -200,9 +202,11 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                       <Send className="w-5 h-5 fill-current" />
                     </div>
                     <div>
-                      <div className="font-bold text-sm leading-tight">Написать в Telegram</div>
+                      <div className="font-bold text-sm leading-tight">
+                        {t('feedback.channels.telegramTitle')}
+                      </div>
                       <div className="text-xs text-sky-100 mt-0.5">
-                        Открыть диалог в Telegram для быстрых ответов
+                        {t('feedback.channels.telegramDesc')}
                       </div>
                     </div>
                   </div>
@@ -220,9 +224,11 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                       <Mail className="w-5 h-5" />
                     </div>
                     <div>
-                      <div className="font-bold text-sm leading-tight">Написать через Gmail</div>
+                      <div className="font-bold text-sm leading-tight">
+                        {t('feedback.channels.gmailTitle')}
+                      </div>
                       <div className="text-xs text-rose-100 mt-0.5">
-                        Открыть черновик письма в веб-версии браузера
+                        {t('feedback.channels.gmailDesc')}
                       </div>
                     </div>
                   </div>
@@ -240,9 +246,11 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                       <ExternalLink className="w-5 h-5" />
                     </div>
                     <div>
-                      <div className="font-bold text-sm leading-tight">Почтовое приложение</div>
+                      <div className="font-bold text-sm leading-tight">
+                        {t('feedback.channels.mailClientTitle')}
+                      </div>
                       <div className="text-xs text-slate-300 mt-0.5">
-                        Открыть в почтовой программе на устройстве (Outlook, Mail)
+                        {t('feedback.channels.mailClientDesc')}
                       </div>
                     </div>
                   </div>
@@ -264,12 +272,12 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                   {copiedField === 'email' ? (
                     <>
                       <Check className="w-4 h-4 text-emerald-600" />
-                      <span>Email скопирован в буфер обмена!</span>
+                      <span>{t('feedback.copyEmail.copied')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-4 h-4 text-slate-500" />
-                      <span>Скопировать адрес электронной почты</span>
+                      <span>{t('feedback.copyEmail.idle')}</span>
                     </>
                   )}
                 </button>
@@ -282,11 +290,10 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
             <div className="space-y-5">
               <div className="text-center max-w-md mx-auto">
                 <h4 className="text-base font-extrabold text-slate-900">
-                  Поддержка автора и развития сервиса
+                  {t('feedback.donation.title')}
                 </h4>
                 <p className="text-xs text-slate-500 mt-1">
-                  Если калькулятор помог вам сэкономить материал, время или деньги на производстве,
-                  вы можете отблагодарить разработчика переводом любой суммы.
+                  {t('feedback.donation.description')}
                 </p>
               </div>
 
@@ -321,16 +328,23 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
 
               {/* Network Instructions and Notice */}
               <div className="max-w-md mx-auto text-center space-y-1">
-                <h5 className="text-sm font-bold text-slate-900">Ваш адрес для перевода</h5>
+                <h5 className="text-sm font-bold text-slate-900">
+                  {t('feedback.donation.addressHeading')}
+                </h5>
                 <p className="text-xs text-slate-500 leading-relaxed">
                   {cryptoNetwork === 'TON' ? (
                     <>
-                      Отправляйте на этот адрес только <strong className="text-slate-800">Gram (GRAM)</strong> и{' '}
-                      <strong className="text-slate-800">токены в сети TON</strong>, иначе вы можете потерять свои средства.
+                      {t('feedback.donation.tonPrefix')}
+                      <strong className="text-slate-800">Gram (GRAM)</strong>
+                      {t('feedback.donation.tonMiddle')}
+                      <strong className="text-slate-800">{t('feedback.donation.tonTokens')}</strong>
+                      {t('feedback.donation.tonSuffix')}
                     </>
                   ) : (
                     <>
-                      Отправляйте только <strong className="text-slate-800">USDT TRC20</strong> на этот адрес, иначе вы можете потерять свои средства.
+                      {t('feedback.donation.trc20Prefix')}
+                      <strong className="text-slate-800">USDT TRC20</strong>
+                      {t('feedback.donation.trc20Suffix')}
                     </>
                   )}
                 </p>
@@ -345,7 +359,11 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                         ? '/assets/qr_ton.svg'
                         : '/assets/qr_trc20.svg'
                     }
-                    alt={cryptoNetwork === 'TON' ? 'QR-код TON' : 'QR-код USDT TRC20'}
+                    alt={
+                      cryptoNetwork === 'TON'
+                        ? t('feedback.donation.qrAltTon')
+                        : t('feedback.donation.qrAltTrc20')
+                    }
                     className="w-full h-full object-contain"
                   />
                 </div>
@@ -363,7 +381,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                       handleCopy(
                         cryptoNetwork === 'TON' ? TON_ADDRESS : TRC20_ADDRESS,
                         cryptoNetwork,
-                        `Адрес ${cryptoNetwork}`
+                        t('feedback.copyLabels.address', { network: cryptoNetwork })
                       )
                     }
                     className={`p-2 rounded-lg font-bold text-xs transition-all shrink-0 cursor-pointer ${
@@ -371,7 +389,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                         ? 'bg-emerald-600 text-white'
                         : 'bg-slate-900 text-white hover:bg-slate-800'
                     }`}
-                    title="Скопировать адрес"
+                    title={t('feedback.donation.copyAddressTitle')}
                   >
                     {copiedField === cryptoNetwork ? (
                       <Check className="w-4 h-4" />
@@ -387,7 +405,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                     handleCopy(
                       cryptoNetwork === 'TON' ? TON_ADDRESS : TRC20_ADDRESS,
                       cryptoNetwork,
-                      `Адрес ${cryptoNetwork}`
+                      t('feedback.copyLabels.address', { network: cryptoNetwork })
                     )
                   }
                   className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold rounded-xl shadow-xs transition-colors cursor-pointer text-xs"
@@ -395,12 +413,14 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
                   {copiedField === cryptoNetwork ? (
                     <>
                       <CheckCircle2 className="w-4 h-4 text-emerald-800" />
-                      <span>Адрес скопирован в буфер!</span>
+                      <span>{t('feedback.donation.addressCopied')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-4 h-4" />
-                      <span>Скопировать адрес {cryptoNetwork}</span>
+                      <span>
+                        {t('feedback.donation.copyAddressBtn', { network: cryptoNetwork })}
+                      </span>
                     </>
                   )}
                 </button>
@@ -408,7 +428,7 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
 
               {/* Thank you note */}
               <div className="text-center pt-2 text-xs text-slate-500">
-                <p>Спасибо за вашу поддержку и вклад в развитие инструмента! 🤝</p>
+                <p>{t('feedback.donation.thankYou')}</p>
               </div>
             </div>
           )}
@@ -434,3 +454,4 @@ export const FeedbackDonationModal: React.FC<FeedbackDonationModalProps> = ({
     </div>
   );
 };
+

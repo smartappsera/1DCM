@@ -16,6 +16,14 @@ import {
   ParsedStockMaterialGroup,
 } from '../utils/dataIO';
 import { DynamicRowItem } from './DynamicInputBlock';
+import { useI18n } from '../i18n';
+import { formatNumber } from '../utils/numberFormat';
+import {
+  DEMO_WAREHOUSE_FILENAME,
+  DEMO_WAREHOUSE_XML,
+  STANDARD_MARK_RU,
+  isStandardMark,
+} from '../constants/defaultData';
 
 interface StockUploadModalProps {
   isOpen: boolean;
@@ -35,6 +43,7 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
   currentMaterial,
   onImportItems,
 }) => {
+  const { t, plural, locale } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
   const [parsedData, setParsedData] = useState<DeepParsedStockResult | null>(null);
@@ -45,6 +54,14 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
 
   if (!isOpen) return null;
 
+  const fmtGroupMeters = (val: number) => {
+    if (locale === 'ru') return String(val);
+    const decimals = Number.isInteger(val) ? 0 : Math.min(2, (String(val).split('.')[1] || '').length);
+    return formatNumber(val, decimals, locale);
+  };
+
+  const fmtCount = (val: number) => (locale === 'ru' ? String(val) : formatNumber(val, 0, locale));
+
   const handleFileProcess = (file: File) => {
     setErrorMessage(null);
     const reader = new FileReader();
@@ -52,15 +69,13 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
       try {
         const text = e.target?.result as string;
         if (!text || !text.trim()) {
-          setErrorMessage('Файл пуст или поврежден');
+          setErrorMessage(t('stockUpload.errors.emptyOrCorrupted'));
           return;
         }
 
         const result = deepParseFileForStock(text, file.name);
         if (!result.materials || result.materials.length === 0) {
-          setErrorMessage(
-            'В файле не найдено заготовок. Убедитесь, что файл содержит теги <Заготовка> с размерами или строки данных CSV/TXT.'
-          );
+          setErrorMessage(t('stockUpload.errors.noBarsFound'));
           return;
         }
 
@@ -77,11 +92,15 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
         }
         setSelectedMaterialIndex(matchIdx);
       } catch (err: any) {
-        setErrorMessage(`Ошибка обработки файла: ${err.message || 'Неизвестная ошибка'}`);
+        setErrorMessage(
+          t('stockUpload.errors.processFailed', {
+            message: err.message || t('stockUpload.errors.unknown'),
+          })
+        );
       }
     };
     reader.onerror = () => {
-      setErrorMessage('Не удалось прочитать выбранный файл');
+      setErrorMessage(t('stockUpload.errors.readFailed'));
     };
     reader.readAsText(file);
   };
@@ -112,73 +131,9 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
     setDragActive(false);
   };
 
-  // Demo multi-material warehouse XML generator
+  // Demo multi-material warehouse XML loader (protocol XML kept in defaultData.ts)
   const handleLoadDemoWarehouse = () => {
-    const demoXml = `<?xml version="1.0" encoding="UTF-8"?>
-<Склад>
-  <Материал наименование="Труба профильная 40х40х2">
-    <Заготовка id="1">
-      <Обозначение>Стандарт</Обозначение>
-      <Размер>6000</Размер>
-      <Количество>0</Количество>
-      <Примечание>Рассчитать по потребности</Примечание>
-    </Заготовка>
-    <Заготовка id="2">
-      <Обозначение>Остаток цех 1</Обозначение>
-      <Размер>2630</Размер>
-      <Количество>18</Количество>
-      <Примечание>Деловой остаток</Примечание>
-    </Заготовка>
-    <Заготовка id="3">
-      <Обозначение>Остаток стеллаж Б</Обозначение>
-      <Размер>580</Размер>
-      <Количество>100</Количество>
-      <Примечание>Короткий обрезок</Примечание>
-    </Заготовка>
-    <Заготовка id="4">
-      <Обозначение>Остаток раскроя</Обозначение>
-      <Размер>1850</Размер>
-      <Количество>5</Количество>
-      <Примечание>Деловой остаток</Примечание>
-    </Заготовка>
-  </Материал>
-  <Материал наименование="Труба профильная 60х40х3">
-    <Заготовка id="1">
-      <Обозначение>Стандарт</Обозначение>
-      <Размер>6000</Размер>
-      <Количество>0</Количество>
-      <Примечание>Рассчитать</Примечание>
-    </Заготовка>
-    <Заготовка id="2">
-      <Обозначение>Обрезок после заказа 114</Обозначение>
-      <Размер>3420</Размер>
-      <Количество>12</Количество>
-      <Примечание>Деловой остаток</Примечание>
-    </Заготовка>
-    <Заготовка id="3">
-      <Обозначение>Деловой рез</Обозначение>
-      <Размер>2150</Размер>
-      <Количество>8</Количество>
-      <Примечание>Хорошее состояние</Примечание>
-    </Заготовка>
-  </Материал>
-  <Материал наименование="Швеллер 12У ГОСТ 8240-97">
-    <Заготовка id="1">
-      <Обозначение>Стандарт 12м</Обозначение>
-      <Размер>12000</Размер>
-      <Количество>0</Количество>
-      <Примечание>Авто</Примечание>
-    </Заготовка>
-    <Заготовка id="2">
-      <Обозначение>Остаток монтаж</Обозначение>
-      <Размер>4100</Размер>
-      <Количество>6</Количество>
-      <Примечание>Деловой</Примечание>
-    </Заготовка>
-  </Материал>
-</Склад>`;
-
-    const result = deepParseFileForStock(demoXml, 'Склад_Металлобаза_Пример.xml');
+    const result = deepParseFileForStock(DEMO_WAREHOUSE_XML, DEMO_WAREHOUSE_FILENAME);
     setParsedData(result);
     setSelectedMaterialIndex(0);
     setErrorMessage(null);
@@ -197,7 +152,11 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
       orderIndex: idx + 1,
       length: item.length,
       quantity: item.quantity,
-      mark: item.mark || (item.length === 6000 || item.length === 12000 ? 'Стандарт' : 'Обрезок'),
+      mark:
+        item.mark ||
+        (item.length === 6000 || item.length === 12000
+          ? STANDARD_MARK_RU
+          : t('stockUpload.defaults.offcutMark')),
       notes: item.notes || '',
       isStandardUnlimited: (item.length === 6000 || item.length === 12000) && item.quantity === 0,
     }));
@@ -214,8 +173,8 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
           orderIndex: 0,
           length: 6000,
           quantity: 0,
-          mark: 'Стандарт',
-          notes: 'Рассчитать кол-во',
+          mark: STANDARD_MARK_RU,
+          notes: t('stockUpload.defaults.calculateQtyNote'),
           isStandardUnlimited: true,
         });
       }
@@ -225,8 +184,8 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
           orderIndex: 0,
           length: 12000,
           quantity: 0,
-          mark: 'Стандарт',
-          notes: 'Рассчитать кол-во',
+          mark: STANDARD_MARK_RU,
+          notes: t('stockUpload.defaults.calculateQtyNote'),
           isStandardUnlimited: true,
         });
       }
@@ -259,10 +218,10 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Загрузка заготовок и обрезков на склад («ЕСТЬ»)
+                {t('stockUpload.title')}
               </h2>
               <p className="text-xs text-slate-500">
-                Анализ файла склада, выбор материала и предварительный просмотр заготовок
+                {t('stockUpload.subtitle')}
               </p>
             </div>
           </div>
@@ -306,11 +265,15 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                 </div>
               </div>
               <h3 className="text-sm font-bold text-slate-800">
-                Перетащите файл склада сюда или нажмите для выбора
+                {t('stockUpload.dropzone.title')}
               </h3>
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Поддерживаются файлы склада <strong>.xml</strong> (с группировкой по материалам),{' '}
-                <strong>.csv</strong> и <strong>.txt</strong>
+                {t('stockUpload.dropzone.formatsPrefix')}
+                <strong>.xml</strong>
+                {t('stockUpload.dropzone.formatsMiddle')}
+                <strong>.csv</strong>
+                {t('stockUpload.dropzone.formatsAnd')}
+                <strong>.txt</strong>
               </p>
 
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
@@ -326,14 +289,14 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                   className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer flex items-center gap-2"
                 >
                   <Upload className="w-4 h-4" />
-                  <span>Выбрать файл с диска</span>
+                  <span>{t('stockUpload.dropzone.chooseFile')}</span>
                 </button>
                 <button
                   onClick={handleLoadDemoWarehouse}
                   className="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-colors cursor-pointer flex items-center gap-2"
                 >
                   <Sparkles className="w-4 h-4 text-amber-500" />
-                  <span>Пример склада (XML с 3 материалами)</span>
+                  <span>{t('stockUpload.dropzone.loadDemo')}</span>
                 </button>
               </div>
             </div>
@@ -354,7 +317,8 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                       {parsedData.fileName}
                     </span>
                     <span className="text-[11px] text-slate-500">
-                      Формат: {parsedData.fileType.toUpperCase()} · Обнаружено материалов:{' '}
+                      {t('stockUpload.fileInfo.formatLabel')} {parsedData.fileType.toUpperCase()} ·{' '}
+                      {t('stockUpload.fileInfo.materialsFound')}{' '}
                       <strong>{parsedData.materials.length}</strong>
                     </span>
                   </div>
@@ -373,7 +337,7 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                     className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Сменить файл</span>
+                    <span>{t('stockUpload.fileInfo.changeFile')}</span>
                   </button>
                 </div>
               </div>
@@ -383,10 +347,12 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 flex items-center gap-2">
                     <Layers className="w-4 h-4 text-blue-600" />
-                    <span>Выберите материал для загрузки на склад («ЕСТЬ»):</span>
+                    <span>{t('stockUpload.materialSelector.label')}</span>
                   </label>
                   <span className="text-[11px] font-semibold text-blue-700">
-                    Доступно: {parsedData.materials.length} вар.
+                    {t('stockUpload.materialSelector.available', {
+                      count: parsedData.materials.length,
+                    })}
                   </span>
                 </div>
 
@@ -397,8 +363,18 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                 >
                   {parsedData.materials.map((mat, idx) => (
                     <option key={idx} value={idx}>
-                      {mat.name} ({mat.items.length} типоразм., {mat.totalPieces} шт., ~
-                      {mat.totalLengthMeters} м)
+                      {mat.name} (
+                      {t('stockUpload.materialSelector.optionMeta', {
+                        sizes: plural(
+                          'stockUpload.materialSelector.optionSizesCount',
+                          mat.items.length
+                        ),
+                        pieces: fmtCount(mat.totalPieces),
+                        pcs: t('common.units.pcs'),
+                        meters: fmtGroupMeters(mat.totalLengthMeters),
+                        m: t('common.units.m'),
+                      })}
+                      )
                     </option>
                   ))}
                 </select>
@@ -412,7 +388,9 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                       className="w-4 h-4 rounded text-blue-600 cursor-pointer"
                     />
                     <span className="font-medium">
-                      Установить «{selectedGroup?.name}» в общих параметрах материала
+                      {t('stockUpload.options.updateMaterial', {
+                        name: selectedGroup?.name || '',
+                      })}
                     </span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer text-slate-700 select-none">
@@ -423,7 +401,7 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                       className="w-4 h-4 rounded text-blue-600 cursor-pointer"
                     />
                     <span className="font-medium">
-                      Добавить стандартные профили 6000 и 12000 мм (рассчитать кол-во)
+                      {t('stockUpload.options.preserveStandardBars')}
                     </span>
                   </label>
                 </div>
@@ -434,19 +412,25 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                      <span>Предварительный просмотр заготовок и обрезков:</span>
-                      <span className="text-blue-700 font-bold">({selectedGroup.items.length} поз.)</span>
+                      <span>{t('stockUpload.preview.title')}</span>
+                      <span className="text-blue-700 font-bold">
+                        {plural('stockUpload.preview.itemsCount', selectedGroup.items.length)}
+                      </span>
                     </h4>
 
                     {/* KPI badges for selected material */}
                     <div className="flex items-center gap-2 text-xs">
                       <span className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md font-mono font-semibold">
-                        Всего шт:{' '}
-                        <strong className="text-slate-900">{selectedGroup.totalPieces}</strong>
+                        {t('stockUpload.preview.totalPieces')}{' '}
+                        <strong className="text-slate-900">
+                          {fmtCount(selectedGroup.totalPieces)}
+                        </strong>
                       </span>
                       <span className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md font-mono font-semibold">
-                        Метраж:{' '}
-                        <strong className="text-blue-700">{selectedGroup.totalLengthMeters} м</strong>
+                        {t('stockUpload.preview.totalMeters')}{' '}
+                        <strong className="text-blue-700">
+                          {fmtGroupMeters(selectedGroup.totalLengthMeters)} {t('common.units.m')}
+                        </strong>
                       </span>
                     </div>
                   </div>
@@ -456,12 +440,12 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                     <table className="w-full text-xs text-left">
                       <thead className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] tracking-wider sticky top-0 z-10 border-b border-slate-200">
                         <tr>
-                          <th className="py-2 px-3 text-center w-12">№</th>
-                          <th className="py-2 px-3">Обозначение</th>
-                          <th className="py-2 px-3 text-right">Длина (мм)</th>
-                          <th className="py-2 px-3 text-right">Кол-во (шт)</th>
-                          <th className="py-2 px-3 text-center">Тип</th>
-                          <th className="py-2 px-3">Примечание</th>
+                          <th className="py-2 px-3 text-center w-12">{t('table.headers.index')}</th>
+                          <th className="py-2 px-3">{t('table.headers.mark')}</th>
+                          <th className="py-2 px-3 text-right">{t('stockUpload.preview.colLength')}</th>
+                          <th className="py-2 px-3 text-right">{t('table.headers.quantity')}</th>
+                          <th className="py-2 px-3 text-center">{t('stockUpload.preview.colType')}</th>
+                          <th className="py-2 px-3">{t('stockUpload.preview.colNote')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -475,7 +459,9 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                                 {idx + 1}
                               </td>
                               <td className="py-2 px-3 font-medium text-slate-800">
-                                {item.mark || (isStd ? 'Стандарт' : '—')}
+                                {isStandardMark(item.mark)
+                                  ? t('table.values.standardMark')
+                                  : item.mark || (isStd ? t('table.values.standardMark') : '—')}
                               </td>
                               <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
                                 {item.length}
@@ -483,24 +469,26 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                               <td className="py-2 px-3 text-right font-mono font-bold">
                                 {isStd ? (
                                   <span className="text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded text-[11px]">
-                                    По потребности
+                                    {t('table.values.asNeeded')}
                                   </span>
                                 ) : (
-                                  <span>{item.quantity} шт.</span>
+                                  <span>
+                                    {item.quantity} {t('common.units.pcs')}
+                                  </span>
                                 )}
                               </td>
                               <td className="py-2 px-3 text-center">
                                 {isStd ? (
                                   <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                                    Стандарт
+                                    {t('table.values.standardMark')}
                                   </span>
                                 ) : isRemnant ? (
                                   <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
-                                    Деловой обрезок
+                                    {t('stockUpload.preview.typeRemnant')}
                                   </span>
                                 ) : (
                                   <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                                    Профиль
+                                    {t('table.export.defaultProfileName')}
                                   </span>
                                 )}
                               </td>
@@ -525,7 +513,7 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
             onClick={onClose}
             className="px-4 py-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl transition-colors cursor-pointer"
           >
-            Отмена
+            {t('modal.unlock.cancel')}
           </button>
 
           {parsedData && selectedGroup && (
@@ -535,14 +523,14 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
                 className="px-4 py-2 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Добавить к текущему складу</span>
+                <span>{t('stockUpload.actions.append')}</span>
               </button>
               <button
                 onClick={() => handleConfirmImport('replace')}
                 className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Заменить склад выбранным материалом</span>
+                <span>{t('stockUpload.actions.replace')}</span>
               </button>
             </div>
           )}
@@ -551,3 +539,4 @@ export const StockUploadModal: React.FC<StockUploadModalProps> = ({
     </div>
   );
 };
+

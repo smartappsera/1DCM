@@ -14,6 +14,15 @@ import {
   updateWarehouseMaterialXml,
   updateWarehouseMaterialCsv,
 } from '../utils/dataIO';
+import {
+  DEFAULT_REUSABLE_REMNANT_MARK_RU,
+  EXPORT_REMNANTS_FILE_PREFIX_RU,
+  EXPORT_UPDATED_FILE_SUFFIX_RU,
+  LEGACY_REPORT_MATERIAL_FALLBACK,
+} from '../constants/defaultData';
+import { useI18n } from '../i18n';
+import { formatRemnantMark } from '../utils/engineMessages';
+import { formatMeters, formatNumber } from '../utils/numberFormat';
 
 interface RemnantExportModalProps {
   isOpen: boolean;
@@ -30,6 +39,7 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
   currentMaterial,
   onSuccessToast,
 }) => {
+  const { t, plural, locale } = useI18n();
   const [exportMode, setExportMode] = useState<'new_file' | 'update_file'>('new_file');
   const [fileFormat, setFileFormat] = useState<'xml' | 'csv'>('xml');
   const [includeStandard, setIncludeStandard] = useState(false);
@@ -51,9 +61,11 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
   });
 
   const totalQty = filteredRemnants.reduce((sum, r) => sum + r.quantity, 0);
-  const totalLengthMeters = (
-    filteredRemnants.reduce((sum, r) => sum + r.length * r.quantity, 0) / 1000
-  ).toFixed(2);
+  const totalLengthMm = filteredRemnants.reduce((sum, r) => sum + r.length * r.quantity, 0);
+  const totalLengthMeters =
+    locale === 'ru'
+      ? (totalLengthMm / 1000).toFixed(2)
+      : formatMeters(totalLengthMm, 2, locale);
 
   const handleSelectUpdateFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -66,7 +78,7 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
     reader.onload = (event) => {
       const text = event.target?.result as string;
       if (!text) {
-        setErrorMsg('Файл пуст');
+        setErrorMsg(t('remnantExport.errors.emptyFile'));
         return;
       }
       setFileContentToUpdate(text);
@@ -77,42 +89,52 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
 
   const handleExecute = () => {
     if (filteredRemnants.length === 0) {
-      setErrorMsg('Нет остатков для выгрузки');
+      setErrorMsg(t('remnantExport.errors.noRemnants'));
       return;
     }
 
     const dateStr = appendDate ? `_${new Date().toISOString().slice(0, 10)}` : '';
-    const safeMat = (currentMaterial || 'Профиль').replace(/[/\\?%*:|"<>]/g, '_');
+    const safeMat = (currentMaterial || LEGACY_REPORT_MATERIAL_FALLBACK).replace(
+      /[/\\?%*:|"<>]/g,
+      '_'
+    );
 
     if (exportMode === 'new_file') {
       if (fileFormat === 'xml') {
-        const filename = `Остатки_${safeMat}${dateStr}.xml`;
+        const filename = `${EXPORT_REMNANTS_FILE_PREFIX_RU}_${safeMat}${dateStr}.xml`;
         exportRemnantsToXml(filteredRemnants, currentMaterial, filename);
-        onSuccessToast(`Файл «${filename}» успешно сформирован (${filteredRemnants.length} поз.)`);
+        onSuccessToast(
+          t('remnantExport.toasts.xmlCreated', {
+            filename,
+            items: plural('remnantExport.itemsCountParen', filteredRemnants.length),
+          })
+        );
       } else {
-        const filename = `Остатки_${safeMat}${dateStr}.csv`;
+        const filename = `${EXPORT_REMNANTS_FILE_PREFIX_RU}_${safeMat}${dateStr}.csv`;
         exportItemsToCsv(
           filteredRemnants.map((r) => ({
             length: r.length,
             quantity: r.quantity,
-            mark: r.mark || 'Деловой остаток',
+            mark: r.mark || DEFAULT_REUSABLE_REMNANT_MARK_RU,
             notes: r.notes || '',
           })),
           currentMaterial,
           filename
         );
-        onSuccessToast(`Файл CSV «${filename}» успешно сформирован`);
+        onSuccessToast(t('remnantExport.toasts.csvCreated', { filename }));
       }
       onClose();
     } else {
       // Update existing file (XML or CSV)
       if (!fileContentToUpdate) {
-        setErrorMsg('Пожалуйста, выберите файл склада (.xml или .csv) для обновления');
+        setErrorMsg(t('remnantExport.errors.selectFile'));
         return;
       }
 
       try {
-        const isCsv = selectedFileName.toLowerCase().endsWith('.csv') || !fileContentToUpdate.trim().startsWith('<');
+        const isCsv =
+          selectedFileName.toLowerCase().endsWith('.csv') ||
+          !fileContentToUpdate.trim().startsWith('<');
 
         if (isCsv) {
           const updatedCsv = updateWarehouseMaterialCsv(
@@ -124,14 +146,20 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          const outName = selectedFileName.replace(/\.csv$/i, '') + '_обновлен.csv';
+          const outName =
+            selectedFileName.replace(/\.csv$/i, '') + `${EXPORT_UPDATED_FILE_SUFFIX_RU}.csv`;
           a.download = outName;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
 
-          onSuccessToast(`Файл «${outName}» сохранен с обновленными остатками для «${currentMaterial}»`);
+          onSuccessToast(
+            t('remnantExport.toasts.updatedSaved', {
+              filename: outName,
+              material: currentMaterial,
+            })
+          );
         } else {
           const updatedXml = updateWarehouseMaterialXml(
             fileContentToUpdate,
@@ -142,18 +170,24 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          const outName = selectedFileName.replace(/\.xml$/i, '') + '_обновлен.xml';
+          const outName =
+            selectedFileName.replace(/\.xml$/i, '') + `${EXPORT_UPDATED_FILE_SUFFIX_RU}.xml`;
           a.download = outName;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
 
-          onSuccessToast(`Файл «${outName}» сохранен с обновленными остатками для «${currentMaterial}»`);
+          onSuccessToast(
+            t('remnantExport.toasts.updatedSaved', {
+              filename: outName,
+              material: currentMaterial,
+            })
+          );
         }
         onClose();
       } catch (err: any) {
-        setErrorMsg(`Ошибка обновления: ${err.message}`);
+        setErrorMsg(t('remnantExport.errors.updateFailed', { message: err.message }));
       }
     }
   };
@@ -166,9 +200,10 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
           <div className="flex items-center gap-2">
             <Download className="w-5 h-5 text-blue-400" />
             <div>
-              <h3 className="text-sm font-bold tracking-tight">Экспорт и обновление остатков</h3>
+              <h3 className="text-sm font-bold tracking-tight">{t('remnantExport.title')}</h3>
               <p className="text-[11px] text-slate-400">
-                Материал: <strong className="text-white">{currentMaterial || '—'}</strong>
+                {t('remnantExport.materialLabel')}{' '}
+                <strong className="text-white">{currentMaterial || '—'}</strong>
               </p>
             </div>
           </div>
@@ -186,17 +221,21 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
           {/* Summary Box */}
           <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-lg flex items-center justify-between">
             <div>
-              <span className="text-blue-900 font-semibold block">Готово к выгрузке:</span>
+              <span className="text-blue-900 font-semibold block">
+                {t('table.companion.readyToExport')}
+              </span>
               <span className="text-slate-600 text-[11px]">
-                {filteredRemnants.length} типоразмеров · {totalQty} шт.
+                {plural('remnantExport.summary.sizeTypes', filteredRemnants.length)} ·{' '}
+                {locale === 'ru' ? totalQty : formatNumber(totalQty, 0, locale)}{' '}
+                {t('common.units.pcs')}
               </span>
             </div>
             <div className="text-right">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">
-                Суммарная длина
+                {t('remnantExport.summary.totalLength')}
               </span>
               <span className="font-mono font-bold text-blue-700 text-sm">
-                {totalLengthMeters} м
+                {totalLengthMeters} {t('common.units.m')}
               </span>
             </div>
           </div>
@@ -204,7 +243,7 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
           {/* Mode Selection */}
           <div className="space-y-2">
             <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 block">
-              Выберите действие:
+              {t('remnantExport.mode.label')}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label
@@ -222,10 +261,10 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
                     onChange={() => setExportMode('new_file')}
                     className="text-blue-600"
                   />
-                  <span className="font-bold">Новый файл остатков</span>
+                  <span className="font-bold">{t('remnantExport.mode.newFileTitle')}</span>
                 </div>
                 <span className="text-[11px] text-slate-500 pl-5">
-                  Выгрузить в отдельный XML или CSV файл
+                  {t('remnantExport.mode.newFileDesc')}
                 </span>
               </label>
 
@@ -244,10 +283,10 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
                     onChange={() => setExportMode('update_file')}
                     className="text-blue-600"
                   />
-                  <span className="font-bold">Обновить файл склада</span>
+                  <span className="font-bold">{t('remnantExport.mode.updateFileTitle')}</span>
                 </div>
                 <span className="text-[11px] text-slate-500 pl-5">
-                  Заменить блок текущего материала в существующем XML
+                  {t('remnantExport.mode.updateFileDesc')}
                 </span>
               </label>
             </div>
@@ -257,7 +296,9 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
           {exportMode === 'new_file' ? (
             <div className="space-y-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-800">Формат файла:</span>
+                <span className="font-semibold text-slate-800">
+                  {t('remnantExport.newFile.formatLabel')}
+                </span>
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -292,7 +333,7 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
                     onChange={(e) => setIncludeStandard(e.target.checked)}
                     className="w-4 h-4 rounded text-blue-600"
                   />
-                  <span>Включать стандартные размеры (6000 / 12000 мм)</span>
+                  <span>{t('remnantExport.newFile.includeStandard')}</span>
                 </label>
 
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -302,7 +343,7 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
                     onChange={(e) => setAppendDate(e.target.checked)}
                     className="w-4 h-4 rounded text-blue-600"
                   />
-                  <span>Добавлять текущую дату к имени файла</span>
+                  <span>{t('remnantExport.newFile.appendDate')}</span>
                 </label>
               </div>
             </div>
@@ -312,12 +353,10 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
                 <RefreshCw className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <span className="font-bold text-amber-900 block">
-                    Выбор файла склада для обновления
+                    {t('remnantExport.updateFile.title')}
                   </span>
                   <p className="text-[11px] text-amber-800 leading-tight">
-                    Будет заменен только блок остатков для материала «{currentMaterial}». Все
-                    остальные материалы, профили и комментарии в исходном файле склада останутся
-                    нетронутыми.
+                    {t('remnantExport.updateFile.description', { material: currentMaterial })}
                   </p>
                 </div>
               </div>
@@ -329,7 +368,11 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
                   className="px-3 py-1.5 font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg shadow-2xs cursor-pointer flex items-center gap-1.5"
                 >
                   <FileCode className="w-3.5 h-3.5 text-blue-600" />
-                  <span>{selectedFileName ? 'Выбрать другой файл' : 'Выбрать файл склада (.xml / .csv)'}</span>
+                  <span>
+                    {selectedFileName
+                      ? t('remnantExport.updateFile.chooseOther')
+                      : t('remnantExport.updateFile.chooseFile')}
+                  </span>
                 </button>
                 <input
                   ref={updateFileInputRef}
@@ -350,16 +393,16 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
           {/* Remnants Table Preview */}
           <div className="space-y-1">
             <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-              Предпросмотр записей:
+              {t('remnantExport.preview.title')}
             </span>
             <div className="border border-slate-200 rounded-lg overflow-x-auto max-h-36">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-100 text-slate-700 sticky top-0 font-semibold border-b">
                   <tr>
-                    <th className="py-1 px-2 w-8 text-center">№</th>
-                    <th className="py-1 px-2">Обозначение</th>
-                    <th className="py-1 px-2 text-right">Размер (мм)</th>
-                    <th className="py-1 px-2 text-right">Кол-во (шт)</th>
+                    <th className="py-1 px-2 w-8 text-center">{t('table.headers.index')}</th>
+                    <th className="py-1 px-2">{t('table.headers.mark')}</th>
+                    <th className="py-1 px-2 text-right">{t('table.headers.length')}</th>
+                    <th className="py-1 px-2 text-right">{t('table.headers.quantity')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono">
@@ -367,10 +410,15 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
                     <tr key={idx} className="hover:bg-slate-50">
                       <td className="py-1 px-2 text-center text-slate-400">{idx + 1}</td>
                       <td className="py-1 px-2 font-sans text-slate-800">
-                        {r.mark || 'Деловой остаток'}
+                        {r.mark ||
+                          (r.markCode
+                            ? formatRemnantMark(r.markCode, t)
+                            : formatRemnantMark('reusableRemnant', t))}
                       </td>
                       <td className="py-1 px-2 text-right font-bold text-slate-900">{r.length}</td>
-                      <td className="py-1 px-2 text-right font-bold text-blue-700">{r.quantity}</td>
+                      <td className="py-1 px-2 text-right font-bold text-blue-700">
+                        {r.quantity}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -393,7 +441,7 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
             onClick={onClose}
             className="px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
           >
-            Отмена
+            {t('modal.unlock.cancel')}
           </button>
           <button
             type="button"
@@ -403,12 +451,12 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
             {exportMode === 'new_file' ? (
               <>
                 <Download className="w-3.5 h-3.5" />
-                <span>Выгрузить файл</span>
+                <span>{t('remnantExport.actions.download')}</span>
               </>
             ) : (
               <>
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Обновить в файле</span>
+                <span>{t('remnantExport.actions.update')}</span>
               </>
             )}
           </button>
@@ -417,3 +465,4 @@ export const RemnantExportModal: React.FC<RemnantExportModalProps> = ({
     </div>
   );
 };
+

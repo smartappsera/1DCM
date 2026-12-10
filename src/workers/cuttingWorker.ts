@@ -20,6 +20,7 @@ import {
   AppSettings,
   CalculationProgressInfo,
   FullOptimizationSolution,
+  EngineErrorCode,
 } from '../types/cutting';
 
 export interface WorkerStartPayload {
@@ -87,7 +88,10 @@ export interface WorkerRunPoolInMainMessage {
 
 export interface WorkerErrorMessage {
   type: 'ERROR';
-  payload: string;
+  payload: {
+    code: EngineErrorCode;
+    detail?: string;
+  };
 }
 
 export type WorkerOutMessage =
@@ -209,13 +213,12 @@ self.onmessage = async (e: MessageEvent<WorkerInMessage>) => {
         const fallback = solveNaiveSequentialCutting(stockInput, demandInput, settings, 12000);
         self.postMessage({ type: 'DONE', payload: fallback });
       } catch (_e2: unknown) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Непредвиденная ошибка в процессе оптимизации раскроя';
         self.postMessage({
           type: 'ERROR',
-          payload: message,
+          payload: {
+            code: 'unexpectedOptimizationError',
+            detail: err instanceof Error ? err.message : undefined,
+          },
         });
       }
     }

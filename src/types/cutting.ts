@@ -24,10 +24,101 @@ export interface DemandItem {
   color?: string;
 }
 
+export type WasteLabelCode = 'scrap' | 'reusableShort' | 'reusableMedium' | 'reusable';
+
+export type PatternWasteMarkCode = 'reusableRemnant' | 'scrapTail';
+
+export type RemnantMarkCode = 'reusableRemnant';
+
+export type PrimaryStandardSizeCode = '12m' | '6m' | '12_6m' | '6_12m';
+
+export type StrategyNameCode =
+  | 'min_setups'
+  | 'min_material'
+  | 'forced_remnant_shaping'
+  | 'remnant_fill'
+  | 'balance'
+  | 'min_material_fill_control';
+
+export type HatchPatternCode =
+  | 'diag_right'
+  | 'diag_left'
+  | 'vertical'
+  | 'horizontal'
+  | 'cross_hatch'
+  | 'diag_cross'
+  | 'dots'
+  | 'dense_dots'
+  | 'zigzag'
+  | 'bars_sparse';
+
+export type StageCode =
+  | 'remnantStage'
+  | 'shapingRemnants'
+  | 'preparing'
+  | 'multiPassSearch'
+  | 'multiPassParallel'
+  | 'twoOpt'
+  | 'consolidatingTails'
+  | 'finalizing'
+  | 'balanceMinMaterial'
+  | 'balanceFrontShaping'
+  | 'balanceFrontParallel'
+  | 'balanceMinSetups'
+  | 'balanceMidpoints'
+  | 'balanceTolerance'
+  | 'balanceAdaptive';
+
+export type StageStepCode =
+  | 'preparingSuborder'
+  | 'launchingSearch'
+  | 'launchingThreads'
+  | 'launchingParallelSearch'
+  | 'passesProcessed'
+  | 'shapingPassProgress'
+  | 'searchingCombinations'
+  | 'twoOptRound'
+  | 'collapsingTailCards'
+  | 'balanceToleranceStep'
+  | 'balanceAdaptiveStep'
+  | 'groupingCards';
+
+export type SuiteItemCode =
+  | 'balanceSingle'
+  | 'balanceMinMaterial'
+  | 'balanceToleranceVariant';
+
+export interface SuiteItemParams {
+  deltaBars?: number;
+  tolerancePct?: number;
+  deltaStockMm?: number;
+  cardsCount?: number;
+}
+
+export type BalanceTimingLabelCode =
+  | 'minMaterial'
+  | 'minSetups'
+  | 'tolerance'
+  | 'bisection';
+
+export interface BalanceTimingLabelParams {
+  tolerancePct?: number;
+  bisectionIndex?: number;
+}
+
+export type ComplexityRecommendationCode = 'heavy' | 'standard';
+
+export type EngineErrorCode =
+  | 'unexpectedOptimizationError'
+  | 'passWorkerInitError'
+  | 'passWorkerNotInitialized'
+  | 'passWorkerRangeError';
+
 export interface RemnantItem {
   length: number;
   quantity: number;
   mark?: string;
+  markCode?: RemnantMarkCode;
   notes?: string;
 }
 
@@ -51,6 +142,7 @@ export interface SolutionBarLayoutItem {
   length: number;
   color: string;
   mark?: string;
+  markCode?: PatternWasteMarkCode;
   isWaste?: boolean;
   isTrim?: boolean;
   wasteType?: 'scrap' | 'reusable';
@@ -62,7 +154,7 @@ export interface SolutionRow {
   barSize: number; // Размер, мм (напр. 6000)
   spent: number; // Расход, мм (напр. 5994)
   barsCount: number; // Кол-во исп. заготовок (напр. 30 шт)
-  formula: string; // Формула раскроя: 20х{[10] + <800х7 + 150х2> + !<> + (3х11+57)}=6000
+  formula: string; // Формула раскроя: 20x{[10] + <800x7 + 150x2> + !<> + (3x11+57)}=6000
   pieces: SolutionPiece[];
   waste: number; // Отходы хлыста, мм (полный неделовой отход: торцовка + резы + лом)
   reusableRemnant: number; // Деловой остаток, мм (если есть)
@@ -70,7 +162,7 @@ export interface SolutionRow {
   kerfLoss: number; // Металл на резы, мм
   trimLoss: number; // Торцовка, мм
   isReusable: boolean; // Деловой остаток
-  wasteLabel: string; // 'О' / 'Ост' / 'Лом'
+  wasteCode: WasteLabelCode;
   efficiency: number; // КИМ хлыста, %
   layoutItems: SolutionBarLayoutItem[];
   isTailSingle?: boolean;
@@ -166,11 +258,40 @@ export interface AppSettings {
   exactSolverEnabled?: boolean; // Точный решатель (LP) как дополнительный кандидат для min_bars и Баланса
 }
 
+export type BalanceSuitePhase = 'front' | 'setups' | 'tolerances' | 'bisection';
+
+export interface CalculationProgressStageParams {
+  viewed?: number;
+  total?: number;
+  tolerancePct?: number;
+  step?: number;
+  bisectionIndex?: number;
+}
+
+export interface CalculationProgressStepParams {
+  totalPasses?: number;
+  completedPasses?: number;
+  passesEvaluated?: number;
+  uniqueCardsCount?: number;
+  overallKIM?: number;
+  round?: number;
+  maxRounds?: number;
+  iter?: number;
+  tolerancePct?: number;
+  bisectionIndex?: number;
+  capMeters?: number;
+}
+
 export interface CalculationProgressInfo {
-  stage: number; // 1, 2, 3
-  totalStages: number; // 3
-  stageName: string;
-  stageStepName?: string; // Детальный шаг (напр. "Раунд 2-Opt 4/15", "Схлопывание карт 4 -> 3")
+  stage: number; // 1, 2, 3 (или 1..4 для Баланса)
+  totalStages: number; // 3 (или 4 для Баланса)
+  stageCode: StageCode;
+  stageParams?: CalculationProgressStageParams;
+  stageStepCode?: StageStepCode;
+  stageStepParams?: CalculationProgressStepParams;
+  suitePhase?: BalanceSuitePhase; // Явный шаг стратегии «Баланс»
+  suitePhaseScaleStart?: number; // Начало шага на шкале percent (0-100)
+  suitePhaseScaleEnd?: number; // Конец шага на шкале percent (0-100)
   percent: number; // 0 - 100
   placedParts: number;
   totalParts: number;
@@ -197,7 +318,7 @@ export interface ComplexityEstimate {
     standard: number;
     deep: number;
   };
-  recommendation: string;
+  recommendationCode: ComplexityRecommendationCode;
 }
 
 // Backward-compatible types for legacy & reporting components

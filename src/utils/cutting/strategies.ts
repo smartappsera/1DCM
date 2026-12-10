@@ -1,4 +1,4 @@
-import { AppSettings } from '../../types/cutting';
+import { AppSettings, StrategyNameCode } from '../../types/cutting';
 import {
   getTierPrefixStates,
   Step2OptPostProcess,
@@ -52,7 +52,7 @@ function unplacedPenaltyScore(metrics: CutMetrics, searchWasteMm?: number): numb
  */
 export class MinimizeSetupsStrategy implements CuttingStrategy {
   readonly type: StrategyType = 'min_setups';
-  readonly name = 'Минимум наладок';
+  readonly nameCode: StrategyNameCode = 'min_setups';
   readonly allowPatternSplitting = false;
 
   score(cards: readonly CutCard[], metrics: CutMetrics, context: CutContext): number {
@@ -125,7 +125,7 @@ export class MinimizeSetupsStrategy implements CuttingStrategy {
  */
 export class MinimizeMaterialStrategy implements CuttingStrategy {
   readonly type: StrategyType = 'min_material';
-  readonly name = 'Минимум материала';
+  readonly nameCode: StrategyNameCode = 'min_material';
   readonly allowPatternSplitting = true;
 
   score(cards: readonly CutCard[], metrics: CutMetrics, context: CutContext): number {
@@ -196,7 +196,7 @@ export class MinimizeMaterialStrategy implements CuttingStrategy {
  */
 export class ForcedRemnantShapingStrategy implements CuttingStrategy {
   readonly type: StrategyType = 'forced_remnant_shaping';
-  readonly name = 'Минимум материала (формирование деловых остатков)';
+  readonly nameCode: StrategyNameCode = 'forced_remnant_shaping';
   readonly allowPatternSplitting = true;
 
   constructor(readonly cutoffMm: number) {}
@@ -296,7 +296,7 @@ export class ForcedRemnantShapingStrategy implements CuttingStrategy {
  */
 export class RemnantFillStrategy implements CuttingStrategy {
   readonly type: StrategyType = 'remnant_fill';
-  readonly name = 'Приоритет остатков';
+  readonly nameCode: StrategyNameCode = 'remnant_fill';
   readonly allowPatternSplitting = false;
 
   score(_cards: readonly CutCard[], metrics: CutMetrics, _context: CutContext): number {
@@ -343,7 +343,7 @@ export class RemnantFillStrategy implements CuttingStrategy {
  */
 export class MinimizeBalanceStrategy implements CuttingStrategy {
   readonly type: StrategyType = 'balance';
-  readonly name = 'Баланс (материал:наладки)';
+  readonly nameCode: StrategyNameCode = 'balance';
   readonly allowPatternSplitting = false;
 
   constructor(readonly materialCapMm?: number) {}

@@ -2,6 +2,7 @@ import {
   AppSettings,
   CalculationProgressInfo,
   StockItem,
+  StrategyNameCode,
 } from '../../types/cutting';
 
 /**
@@ -192,7 +193,7 @@ export type PipelineStep = (state: CutState, strategy: CuttingStrategy) => CutSt
 
 export interface CuttingStrategy {
   readonly type: StrategyType;
-  readonly name: string;
+  readonly nameCode: StrategyNameCode;
   readonly allowPatternSplitting: boolean;
   score(cards: readonly CutCard[], metrics: CutMetrics, context: CutContext): number;
   getSearchPackingConfig(

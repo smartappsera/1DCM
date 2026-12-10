@@ -11,30 +11,28 @@ import {
   Play,
 } from 'lucide-react';
 import {
-  ANGLE_45_DISABLED_HINT,
   BATCH_SIZE_MAX,
   BATCH_SIZE_MIN,
-  EXACT_SOLVER_PRESET_HINT,
   FILL_CONTROL_MAX,
   FILL_CONTROL_MIN,
-  FILL_CONTROL_THRESHOLD_HELP,
-  MULTI_THREAD_DEEP_ONLY_HINT,
-  MULTI_THREAD_UNAVAILABLE_HINT,
-  OPTIMIZATION_HELP,
-  OPTIMIZATION_OPTIONS,
-  REMNANT_MIN_FILL_HELP,
-  REUSABLE_REMNANT_MIN_HELP,
-  REUSABLE_REMNANT_MODE_OPTIONS,
-  SEARCH_SPEED_HELP,
-  SEARCH_SPEED_OPTIONS,
-  SHAPE_REMNANTS_THRESHOLD_HELP,
   clampBatchSizeN,
   clampFillControlThreshold,
   getAlgorithmExtraHelp,
   getBatchHelp,
   getGeometryHelp,
+  getOptimizationHelp,
+  getOptimizationOptions,
+  getReusableRemnantModeOptions,
+  getSearchSpeedHelp,
+  getSearchSpeedOptions,
+  getSidebarHint,
 } from '../constants/cuttingHelp';
 import { HelpHint, PercentSlider } from './PercentSlider';
+import {
+  formatDisabledReason,
+  type CuttingInputValidationResult,
+} from '../utils/inputValidation';
+import { useI18n } from '../i18n';
 
 interface SettingsSidebarProps {
   settings: AppSettings;
@@ -44,6 +42,7 @@ interface SettingsSidebarProps {
   onCalculate: () => void;
   hasResults: boolean;
   demandItems?: { length: number; quantity: number }[];
+  calcValidation?: CuttingInputValidationResult;
 }
 
 export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
@@ -54,7 +53,10 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
   onCalculate,
   hasResults,
   demandItems = [],
+  calcValidation,
 }) => {
+  const { locale, t } = useI18n();
+
   const updateSetting = <K extends keyof AppSettings>(key: K, val: AppSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: val }));
   };
@@ -69,6 +71,10 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
     }
   }, [remnantMode, settings.reusableRemnantMin]);
 
+  const hasActiveDemand = useMemo(
+    () => demandItems.some((d) => d.length > 0 && d.quantity > 0),
+    [demandItems]
+  );
   const weightedRemnantMin = useMemo(
     () => computeReusableRemnantMin(demandItems, 'weighted'),
     [demandItems]
@@ -97,20 +103,29 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
   const clampedBatchSizeN = clampBatchSizeN(settings.batchSizeN);
   const [batchSizeDraft, setBatchSizeDraft] = useState<string | null>(null);
 
+  const optimizationOptions = useMemo(() => getOptimizationOptions(locale), [locale]);
+  const optimizationHelp = useMemo(() => getOptimizationHelp(locale), [locale]);
+  const searchSpeedOptions = useMemo(() => getSearchSpeedOptions(locale), [locale]);
+  const searchSpeedHelp = useMemo(() => getSearchSpeedHelp(locale), [locale]);
+  const reusableRemnantModeOptions = useMemo(
+    () => getReusableRemnantModeOptions(locale),
+    [locale]
+  );
+
   const autoHelperThreads = getMaxHelperThreads();
   const isWorkersSupported = typeof Worker !== 'undefined' && autoHelperThreads >= 2;
   const isDeepSearch = settings.searchSpeed === 'deep';
   const isExactPreset = settings.searchSpeed === 'exact';
   const isMultiThreadDisabled = !isWorkersSupported || !isDeepSearch;
-  const multiThreadBaseHelp = getAlgorithmExtraHelp('multiThreadEnabled');
+  const multiThreadBaseHelp = getAlgorithmExtraHelp('multiThreadEnabled', locale);
   const multiThreadHint = !isWorkersSupported
-    ? `${MULTI_THREAD_UNAVAILABLE_HINT}. ${multiThreadBaseHelp}`
+    ? `${getSidebarHint('multiThreadUnavailable', locale)}. ${multiThreadBaseHelp}`
     : !isDeepSearch
-      ? `${MULTI_THREAD_DEEP_ONLY_HINT}. ${multiThreadBaseHelp}`
+      ? `${getSidebarHint('multiThreadDeepOnly', locale)}. ${multiThreadBaseHelp}`
       : multiThreadBaseHelp;
-  const exactSolverBaseHelp = getAlgorithmExtraHelp('exactSolverEnabled');
+  const exactSolverBaseHelp = getAlgorithmExtraHelp('exactSolverEnabled', locale);
   const exactSolverHint = isExactPreset
-    ? `${EXACT_SOLVER_PRESET_HINT}. ${exactSolverBaseHelp}`
+    ? `${getSidebarHint('exactSolverPreset', locale)}. ${exactSolverBaseHelp}`
     : exactSolverBaseHelp;
 
   // Collapsed Vertical Spoiler State
@@ -119,7 +134,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
       <aside
         onClick={() => setIsOpen(true)}
         className="no-print w-12 h-full bg-white border-r border-slate-200 flex flex-col items-center py-3.5 shrink-0 z-20 cursor-pointer hover:bg-slate-50 transition-colors group select-none shadow-2xs"
-        title="Развернуть параметры раскроя"
+        title={t('sidebar.collapsed.expandSidebarTitle')}
       >
         <button
           type="button"
@@ -128,7 +143,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
             setIsOpen(true);
           }}
           className="p-1.5 rounded-lg text-slate-500 group-hover:text-blue-600 group-hover:bg-blue-50 transition-colors cursor-pointer"
-          title="Развернуть панель"
+          title={t('sidebar.collapsed.expandButtonTitle')}
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -139,12 +154,12 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
 
         <div className="flex-1 flex items-center justify-center my-4">
           <span className="[writing-mode:vertical-lr] rotate-180 text-xs font-bold uppercase tracking-wider text-slate-600 group-hover:text-blue-700 transition-colors whitespace-nowrap">
-            Параметры раскроя
+            {t('sidebar.title')}
           </span>
         </div>
 
         <div className="text-[10px] font-mono text-slate-400 group-hover:text-slate-600">
-          {settings.orderNumber || 'ПР-01'}
+          {settings.orderNumber || t('sidebar.collapsed.defaultOrderNumber')}
         </div>
       </aside>
     );
@@ -152,7 +167,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
 
   // Expanded Full-Height Sidebar State
   return (
-    <aside className="no-print w-72 sm:w-80 h-full bg-white border-r border-slate-200 flex flex-col shrink-0 z-20 shadow-xs transition-all duration-300 notranslate" translate="no">
+    <aside className="no-print w-[340px] max-w-full h-full bg-white border-r border-slate-200 flex flex-col shrink-0 z-20 shadow-xs transition-all duration-300 notranslate" translate="no">
       {/* Sidebar Header */}
       <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
@@ -161,10 +176,10 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
           </div>
           <div>
             <h2 className="text-xs font-extrabold text-slate-900 leading-tight">
-              Параметры раскроя
+              {t('sidebar.title')}
             </h2>
             <span className="text-[10px] text-slate-500">
-              Глобальные настройки реза
+              {t('sidebar.subtitle')}
             </span>
           </div>
         </div>
@@ -173,27 +188,27 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
           type="button"
           onClick={() => setIsOpen(false)}
           className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
-          title="Свернуть параметры в спойлер"
+          title={t('sidebar.collapseTitle')}
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
       </div>
 
       {/* Sidebar Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
-        {/* Block 1: Алгоритм и стратегия (СТРАТЕГИЯ И ПРОИЗВОДИТЕЛЬНОСТЬ) */}
+      <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable] p-3.5 space-y-3.5 text-xs">
+        {/* Block 1: Algorithm & Strategy */}
         <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
           <div className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
-            Алгоритм работы
+            {t('sidebar.sections.algorithm')}
           </div>
 
           <div className="space-y-2.5">
             <div>
               <div className="flex items-center justify-between gap-1.5 mb-1">
                 <label className="text-[11px] font-semibold text-slate-600">
-                  Стратегия оптимизации:
+                  {t('sidebar.algorithm.strategyLabel')}
                 </label>
-                <HelpHint text={OPTIMIZATION_HELP} ariaLabel="Стратегия оптимизации" />
+                <HelpHint text={optimizationHelp} ariaLabel={t('sidebar.algorithm.strategyAria')} />
               </div>
               <select
                 value={settings.optimizationGoal}
@@ -202,7 +217,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                 }
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-medium text-slate-800 focus:outline-hidden cursor-pointer"
               >
-                {OPTIMIZATION_OPTIONS.map((option) => (
+                {optimizationOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -213,9 +228,9 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
             <div>
               <div className="flex items-center justify-between gap-1.5 mb-1">
                 <label className="text-[11px] font-semibold text-slate-600">
-                  Глубина поиска:
+                  {t('sidebar.algorithm.searchSpeedLabel')}
                 </label>
-                <HelpHint text={SEARCH_SPEED_HELP} ariaLabel="Глубина поиска" />
+                <HelpHint text={searchSpeedHelp} ariaLabel={t('sidebar.algorithm.searchSpeedAria')} />
               </div>
               <select
                 value={settings.searchSpeed}
@@ -224,7 +239,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                 }
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-medium text-slate-800 focus:outline-hidden cursor-pointer"
               >
-                {SEARCH_SPEED_OPTIONS.map((option) => (
+                {searchSpeedOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -245,11 +260,11 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                   onChange={(e) => updateSetting('multiThreadEnabled', e.target.checked)}
                   className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed"
                 />
-                <span className="text-[11px] font-semibold text-slate-700">
-                  Многопоточный режим
+                <span className="text-[11px] font-medium text-slate-700">
+                  {t('sidebar.algorithm.multiThread')}
                 </span>
               </label>
-              <HelpHint text={multiThreadHint} ariaLabel="Многопоточный режим" />
+              <HelpHint text={multiThreadHint} ariaLabel={t('sidebar.algorithm.multiThread')} />
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -265,17 +280,17 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                   onChange={(e) => updateSetting('exactSolverEnabled', e.target.checked)}
                   className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed"
                 />
-                <span className="text-[11px] font-semibold text-slate-700">
-                  Точный решатель (LP)
+                <span className="text-[11px] font-medium text-slate-700">
+                  {t('sidebar.algorithm.exactSolver')}
                 </span>
               </label>
               <div className="flex items-center gap-1.5 shrink-0">
                 {isExactPreset && (
                   <span className="text-[9.5px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded">
-                    пресет
+                    {t('sidebar.algorithm.presetBadge')}
                   </span>
                 )}
-                <HelpHint text={exactSolverHint} ariaLabel="Точный решатель (LP)" />
+                <HelpHint text={exactSolverHint} ariaLabel={t('sidebar.algorithm.exactSolver')} />
               </div>
             </div>
 
@@ -293,38 +308,33 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                           remnantMinFillPct: prev.remnantMinFillPct ?? prev.targetRemnantKIM ?? 75,
                         }))
                       }
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                      className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                     />
-                    <span className="text-[11px] font-bold text-slate-900">
-                      Приоритет остатков со склада
+                    <span className="text-[11px] font-medium text-slate-700">
+                      {t('sidebar.algorithm.prioritizeRemnants')}
                     </span>
                   </label>
                   <HelpHint
-                    text={getAlgorithmExtraHelp('prioritizeRemnants')}
-                    ariaLabel="Приоритет остатков со склада"
+                    text={getAlgorithmExtraHelp('prioritizeRemnants', locale)}
+                    ariaLabel={t('sidebar.algorithm.prioritizeRemnants')}
                   />
                 </div>
 
                 {settings.prioritizeRemnants && (
-                  <div className="ml-6 p-2 bg-white border border-slate-200 rounded-lg">
+                  <div className="ml-2 pl-3.5 border-l border-slate-200 py-0.5">
                     <PercentSlider
-                      label="Мин. заполнение остатка:"
+                      label={t('sidebar.algorithm.remnantMinFillLabel')}
                       value={remnantMinFillPct}
                       min={0}
                       max={100}
-                      tooltip={REMNANT_MIN_FILL_HELP}
-                      helperText={
-                        remnantMinFillPct === 0
-                          ? 'Используются остатки с любым заполнением'
-                          : `На этапе 1 остатки заполняются не ниже ${remnantMinFillPct}%`
-                      }
+                      tooltip={getSidebarHint('remnantMinFill', locale)}
                       onChange={(val) => updateSetting('remnantMinFillPct', val)}
                     />
                   </div>
                 )}
               </div>
 
-              {/* Формирование деловых остатков + порог в % от порога делового */}
+              {/* Form reusable remnants + threshold as % of reusable remnant threshold */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -338,30 +348,30 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                           shapeRemnantsThresholdPct: prev.shapeRemnantsThresholdPct ?? 50,
                         }))
                       }
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                      className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                     />
-                    <span className="text-[11px] font-bold text-slate-900">
-                      Формировать деловые остатки
+                    <span className="text-[11px] font-medium text-slate-700">
+                      {t('sidebar.algorithm.shapeRemnantsInSearch')}
                     </span>
                   </label>
                   <HelpHint
-                    text={getAlgorithmExtraHelp('shapeRemnantsInSearch')}
-                    ariaLabel="Формировать деловые остатки"
+                    text={getAlgorithmExtraHelp('shapeRemnantsInSearch', locale)}
+                    ariaLabel={t('sidebar.algorithm.shapeRemnantsInSearch')}
                   />
                 </div>
 
                 {settings.shapeRemnantsInSearch && (
-                  <div className="ml-6 p-2 bg-white border border-slate-200 rounded-lg">
+                  <div className="ml-2 pl-3.5 border-l border-slate-200 py-0.5">
                     <PercentSlider
-                      label="Порог обрезка (% от ДО):"
+                      label={t('sidebar.algorithm.shapeThresholdLabel')}
                       value={shapeThresholdPct}
                       min={0}
                       max={100}
-                      tooltip={SHAPE_REMNANTS_THRESHOLD_HELP}
+                      tooltip={getSidebarHint('shapeRemnantsThreshold', locale)}
                       helperText={
                         effectiveRemnantMin > 0
-                          ? `Перераскрой карт с обрезком > ${shapeCutoffMm} мм`
-                          : 'Задайте порог делового остатка > 0 мм'
+                          ? t('sidebar.algorithm.shapeHelperActive', { mm: shapeCutoffMm })
+                          : t('sidebar.algorithm.shapeHelperEmpty')
                       }
                       onChange={(val) => updateSetting('shapeRemnantsThresholdPct', val)}
                     />
@@ -372,20 +382,23 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
           </div>
         </div>
 
-        {/* Block 2: Геометрия реза */}
+        {/* Block 2: Cut Geometry */}
         <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
           <div className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
-            Геометрия реза
+            {t('sidebar.sections.geometry')}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            {/* Ширина реза */}
-            <div>
+          <div className="grid grid-cols-2 gap-2.5">
+            {/* Kerf width */}
+            <div className="min-w-0">
               <div className="flex items-center justify-between gap-1 mb-1">
-                <label className="text-[11px] font-semibold text-slate-600 truncate">
-                  Рез (пропил):
+                <label className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                  {t('sidebar.geometry.bladeWidthLabel')}
                 </label>
-                <HelpHint text={getGeometryHelp('bladeWidth')} ariaLabel="Рез (пропил)" />
+                <HelpHint
+                  text={getGeometryHelp('bladeWidth', locale)}
+                  ariaLabel={t('sidebar.geometry.bladeWidthAria')}
+                />
               </div>
               <div className="flex items-center">
                 <input
@@ -399,18 +412,21 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                   className="w-full text-xs font-mono font-bold px-2 py-1.5 border border-slate-300 rounded-l-lg bg-white text-right focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                 />
                 <span className="bg-slate-100 border border-l-0 border-slate-300 px-2 py-1.5 text-[11px] text-slate-500 rounded-r-lg font-mono">
-                  мм
+                  {t('common.units.mm')}
                 </span>
               </div>
             </div>
 
-            {/* Кромка (торцовка) */}
-            <div>
+            {/* Edge trim */}
+            <div className="min-w-0">
               <div className="flex items-center justify-between gap-1 mb-1">
-                <label className="text-[11px] font-semibold text-slate-600 truncate">
-                  Кромка:
+                <label className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                  {t('sidebar.geometry.edgeTrimLabel')}
                 </label>
-                <HelpHint text={getGeometryHelp('edgeTrim')} ariaLabel="Кромка" />
+                <HelpHint
+                  text={getGeometryHelp('edgeTrim', locale)}
+                  ariaLabel={t('sidebar.geometry.edgeTrimAria')}
+                />
               </div>
               <div className="flex items-center">
                 <input
@@ -425,46 +441,27 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                   className="w-full text-xs font-mono px-2 py-1.5 border border-slate-300 rounded-l-lg bg-white text-right focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                 />
                 <span className="bg-slate-100 border border-l-0 border-slate-300 px-2 py-1.5 text-[11px] text-slate-500 rounded-r-lg font-mono">
-                  мм
+                  {t('common.units.mm')}
                 </span>
               </div>
             </div>
           </div>
-
-          {/* Рез под 45 градусов (временно отключено) */}
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
-            <label className="flex items-center gap-2 select-none opacity-50 cursor-not-allowed">
-              <input
-                type="checkbox"
-                disabled
-                checked={false}
-                onChange={() => {}}
-                className="w-4 h-4 rounded text-slate-400 cursor-not-allowed"
-              />
-              <span className="text-[11px] font-semibold text-slate-500">
-                Рез под углом 45°
-              </span>
-            </label>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[9.5px] font-semibold text-slate-500 bg-slate-200/80 px-1.5 py-0.5 rounded opacity-65">
-                в разработке
-              </span>
-              <HelpHint text={ANGLE_45_DISABLED_HINT} ariaLabel="Рез под углом 45°" />
-            </div>
-          </div>
         </div>
 
-        {/* Block 3: Порог делового остатка (без внутренних рамок) */}
+        {/* Block 3: Reusable Remnant Threshold (no inner borders) */}
         <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
-              Порог делового остатка
+              {t('sidebar.sections.remnantThreshold')}
             </div>
-            <HelpHint text={REUSABLE_REMNANT_MIN_HELP} ariaLabel="Порог делового остатка" />
+            <HelpHint
+              text={getSidebarHint('reusableRemnantMin', locale)}
+              ariaLabel={t('sidebar.remnantThreshold.ariaLabel')}
+            />
           </div>
 
           <div className="space-y-2">
-            {REUSABLE_REMNANT_MODE_OPTIONS.map((option) => {
+            {reusableRemnantModeOptions.map((option) => {
               const isManualOption = option.value === 'manual';
               const isWeightedOption = option.value === 'weighted';
               const approxValue = isWeightedOption ? weightedRemnantMin : minPartRemnantMin;
@@ -519,7 +516,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                             setLastManualRemnantMin(nextVal);
                             updateSetting('reusableRemnantMin', nextVal);
                           }}
-                          placeholder="250"
+                          placeholder={t('sidebar.remnantThreshold.manualPlaceholder')}
                           className={`w-full min-w-0 text-xs font-mono font-bold px-1.5 py-1 border border-slate-300 rounded-l-md text-right focus:outline-hidden focus:ring-1 focus:ring-blue-500 ${
                             remnantMode !== 'manual'
                               ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
@@ -533,12 +530,14 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                               : 'bg-slate-100 text-slate-500'
                           }`}
                         >
-                          мм
+                          {t('common.units.mm')}
                         </span>
                       </div>
                     ) : (
                       <span className="text-[10.5px] font-mono text-slate-500 whitespace-nowrap">
-                        ≈ {approxValue} мм
+                        {hasActiveDemand
+                          ? t('sidebar.remnantThreshold.approxMm', { value: approxValue })
+                          : '—'}
                       </span>
                     )}
                     <HelpHint text={option.explanation} ariaLabel={option.label} />
@@ -549,7 +548,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
           </div>
         </div>
 
-        {/* Block 4: Пакетный раскрой (сворачиваемый блок, без внутренних рамок) */}
+        {/* Block 4: Batch Cutting (collapsible block, no inner borders) */}
         <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -560,21 +559,24 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                 className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
               />
               <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
-                Пакетный раскрой
+                {t('sidebar.sections.batchCutting')}
               </span>
             </label>
-            <HelpHint text={getBatchHelp('dualProfileCut')} ariaLabel="Пакетный раскрой" />
+            <HelpHint
+              text={getBatchHelp('dualProfileCut', locale)}
+              ariaLabel={t('sidebar.batch.ariaLabel')}
+            />
           </div>
 
           {settings.dualProfileCut && (
             <div className="pl-5 space-y-2.5">
-              {/* Строка 1: Пакетный рез N (2..10, шаг 1) */}
+              {/* Row 1: Batch size N (2..10, step 1) */}
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="batch-size-n-input"
                   className="text-[11px] font-semibold text-slate-700 whitespace-nowrap"
                 >
-                  Пакетный рез, шт. (от 2):
+                  {t('sidebar.batch.batchSizeLabel')}
                 </label>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <input
@@ -610,11 +612,14 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                     }}
                     className="w-14 text-xs font-mono font-bold text-blue-700 px-1.5 py-1 border border-slate-300 rounded-md bg-white text-right focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                   />
-                  <HelpHint text={getBatchHelp('batchSizeN')} ariaLabel="Пакетный рез, шт." />
+                  <HelpHint
+                    text={getBatchHelp('batchSizeN', locale)}
+                    ariaLabel={t('sidebar.batch.batchSizeAria')}
+                  />
                 </div>
               </div>
 
-              {/* Строка 2: Контроль заполнения */}
+              {/* Row 2: Fill control */}
               <div className="flex items-center justify-between gap-2">
                 <label className="flex items-center gap-1.5 cursor-pointer select-none">
                   <input
@@ -624,24 +629,27 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                     className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
                   <span className="text-[11px] font-semibold text-slate-800">
-                    Контроль заполнения
+                    {t('sidebar.batch.fillControl')}
                   </span>
                 </label>
-                <HelpHint text={getBatchHelp('fillControl')} ariaLabel="Контроль заполнения" />
+                <HelpHint
+                  text={getBatchHelp('fillControl', locale)}
+                  ariaLabel={t('sidebar.batch.fillControl')}
+                />
               </div>
 
-              {/* Строка 3: Порог КИМ (20..85%, шаг 5) */}
+              {/* Row 3: Utilization threshold (20..85%, step 5) */}
               <PercentSlider
-                label="Порог КИМ:"
+                label={t('sidebar.batch.kimThresholdLabel')}
                 value={fillControlThreshold}
                 min={FILL_CONTROL_MIN}
                 max={FILL_CONTROL_MAX}
                 step={5}
                 disabled={!settings.fillControlEnabled}
-                tooltip={FILL_CONTROL_THRESHOLD_HELP}
+                tooltip={getSidebarHint('fillControlThreshold', locale)}
                 helperText={
                   settings.fillControlEnabled
-                    ? `Дозаполнение карт по 1 шт. при чистом КИМ < ${fillControlThreshold}%`
+                    ? t('sidebar.batch.fillControlHelper', { pct: fillControlThreshold })
                     : undefined
                 }
                 onChange={(val) => updateSetting('fillControlThreshold', val)}
@@ -652,16 +660,38 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
       </div>
 
       {/* Sidebar Sticky Footer: Primary Calculate Button */}
-      <div className="p-3 border-t border-slate-200 bg-slate-50 shrink-0">
-        <button
-          type="button"
-          onClick={onCalculate}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold text-white bg-blue-600 hover:bg-blue-500 active:scale-[0.99] rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer"
-        >
-          <Play className="w-4 h-4 fill-current shrink-0" />
-          <span>{hasResults ? 'Пересчитать раскрой' : 'Рассчитать раскрой'}</span>
-        </button>
-      </div>
+      {(() => {
+        const isCalculateDisabled = Boolean(calcValidation && !calcValidation.canCalculate);
+        const disabledReason =
+          isCalculateDisabled && calcValidation
+            ? formatDisabledReason(calcValidation, t)
+            : undefined;
+        return (
+          <div className="p-3 border-t border-slate-200 bg-slate-50 shrink-0" title={disabledReason}>
+            <button
+              type="button"
+              onClick={onCalculate}
+              disabled={isCalculateDisabled}
+              title={disabledReason}
+              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold rounded-xl transition-all ${
+                isCalculateDisabled
+                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+                  : 'text-white bg-blue-600 hover:bg-blue-500 active:scale-[0.99] shadow-md hover:shadow-lg cursor-pointer'
+              }`}
+            >
+              <Play className="w-4 h-4 fill-current shrink-0" />
+              <span>
+                {hasResults ? t('common.actions.recalculate') : t('common.actions.calculate')}
+              </span>
+            </button>
+            {disabledReason && (
+              <p className="mt-1.5 text-[11px] leading-tight text-slate-500 text-center">
+                {disabledReason}
+              </p>
+            )}
+          </div>
+        );
+      })()}
     </aside>
   );
 };

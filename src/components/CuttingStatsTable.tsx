@@ -12,6 +12,9 @@ import { FullOptimizationSolution, SolutionRow } from '../types/cutting';
 import { getRowWasteBreakdown } from '../utils/wasteBreakdown';
 import { getBatchRowSplit } from '../utils/cutting/metrics';
 import { getComparisonMetricHelp } from '../constants/cuttingHelp';
+import { useI18n } from '../i18n';
+import { formatMeters, formatNumber } from '../utils/numberFormat';
+import { FORMULA_MULTIPLY_CHAR } from '../constants/defaultData';
 
 interface CuttingStatsTableProps {
   solution: FullOptimizationSolution;
@@ -37,8 +40,10 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
   solution,
   groupSolutions = true,
   selectedPieceLengths,
-  title = 'Подробная статистика по картам раскроя (без графики)',
+  title,
 }) => {
+  const { t, plural, locale } = useI18n();
+  const resolvedTitle = title ?? t('results.statsTable.defaultTitle');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [barSizeFilter, setBarSizeFilter] = useState<string>('all');
   const [remnantFilter, setRemnantFilter] = useState<RemnantFilterMode>('all');
@@ -57,7 +62,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
           id: `${r.id}_single_${i + 1}`,
           barIndex: barNum++,
           barsCount: 1,
-          formula: r.formula.replace(/^\d+х\{/, '1х{'),
+          formula: r.formula.replace(/^\d+[x\u0445]\{/, `1${FORMULA_MULTIPLY_CHAR}{`),
         });
       }
     });
@@ -117,18 +122,21 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
 
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
+      const qFormula = q.replace(/\u0445/g, 'x');
+      const cardPrefix = t('results.statsTable.searchCardPrefix');
       list = list.filter((item) => {
-        const cardStr = `карта №${item.row.barIndex} ${item.row.barIndex}`;
+        const cardStr = `${cardPrefix}${item.row.barIndex} ${item.row.barIndex}`;
         const sizeStr = `${item.row.barSize}`;
         const piecesStr = item.row.pieces
           .map((p) => `${p.length} ${p.mark || ''}`)
           .join(' ')
           .toLowerCase();
+        const normFormula = item.row.formula.toLowerCase().replace(/\u0445/g, 'x');
         return (
           cardStr.includes(q) ||
           sizeStr.includes(q) ||
           piecesStr.includes(q) ||
-          item.row.formula.toLowerCase().includes(q)
+          normFormula.includes(qFormula)
         );
       });
     }
@@ -179,6 +187,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
     searchQuery,
     sortField,
     sortDirection,
+    t,
   ]);
 
   const totals = useMemo(() => {
@@ -251,9 +260,12 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
       {/* Toolbar */}
       <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-slate-800">{title}</span>
+          <span className="text-xs font-bold text-slate-800">{resolvedTitle}</span>
           <span className="text-[11px] font-mono text-slate-500">
-            ({filteredAndSorted.length} из {enrichedRows.length} карт)
+            {plural('results.statsTable.patternsCountSummary', enrichedRows.length, {
+              filtered: filteredAndSorted.length,
+              total: enrichedRows.length,
+            })}
           </span>
         </div>
 
@@ -269,7 +281,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              На 1 профиль
+              {t('results.statsTable.scopePerBar')}
             </button>
             <button
               type="button"
@@ -280,7 +292,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Суммарно (× повторения)
+              {t('results.statsTable.scopeTotalGroup')}
             </button>
           </div>
 
@@ -293,10 +305,12 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                 onChange={(e) => setBarSizeFilter(e.target.value)}
                 className="bg-white border border-slate-200 rounded-lg text-xs text-slate-700 px-2 py-1 font-medium cursor-pointer focus:outline-hidden focus:border-blue-500"
               >
-                <option value="all">Все размеры ({distinctBarSizes.length})</option>
+                <option value="all">
+                  {t('results.statsTable.allSizesOption', { count: distinctBarSizes.length })}
+                </option>
                 {distinctBarSizes.map((sz) => (
                   <option key={sz} value={String(sz)}>
-                    {sz.toLocaleString('ru-RU')} мм
+                    {formatNumber(sz, 0, locale)} {t('common.units.mm')}
                   </option>
                 ))}
               </select>
@@ -309,10 +323,10 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
             onChange={(e) => setRemnantFilter(e.target.value as RemnantFilterMode)}
             className="bg-white border border-slate-200 rounded-lg text-xs text-slate-700 px-2 py-1 font-medium cursor-pointer focus:outline-hidden focus:border-blue-500"
           >
-            <option value="all">Все остатки и отходы</option>
-            <option value="with_reusable">С деловым остатком (&gt; 0)</option>
-            <option value="no_reusable">Без делового остатка</option>
-            <option value="with_offcuts">С обрезками (&gt; 0)</option>
+            <option value="all">{t('results.statsTable.remnantFilter.all')}</option>
+            <option value="with_reusable">{t('results.statsTable.remnantFilter.withReusable')}</option>
+            <option value="no_reusable">{t('results.statsTable.remnantFilter.noReusable')}</option>
+            <option value="with_offcuts">{t('results.statsTable.remnantFilter.withOffcuts')}</option>
           </select>
 
           {/* Search input */}
@@ -322,7 +336,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Длина детали или № карты..."
+              placeholder={t('results.statsTable.searchPlaceholder')}
               className="w-44 sm:w-52 pl-7 pr-6 py-1 text-xs bg-white border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-hidden focus:border-blue-500"
             />
             {searchQuery && (
@@ -344,7 +358,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                 setBarSizeFilter('all');
                 setRemnantFilter('all');
               }}
-              title="Сбросить фильтры таблицы"
+              title={t('results.statsTable.resetFiltersTitle')}
               className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -363,7 +377,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                 className="py-2.5 px-3 text-left cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center gap-1">
-                  <span>Карта</span>
+                  <span>{t('results.statsTable.headers.pattern')}</span>
                   {renderSortIcon('barIndex')}
                 </div>
               </th>
@@ -373,7 +387,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Повторений</span>
+                  <span>{t('results.statsTable.headers.repeats')}</span>
                   {renderSortIcon('barsCount')}
                 </div>
               </th>
@@ -383,52 +397,52 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Размер (мм)</span>
+                  <span>{t('results.statsTable.headers.sizeMm')}</span>
                   {renderSortIcon('barSize')}
                 </div>
               </th>
 
-              <th className="py-2.5 px-3 text-left">Детали (длина × шт)</th>
+              <th className="py-2.5 px-3 text-left">{t('results.statsTable.headers.pieces')}</th>
 
               <th
                 onClick={() => handleSortToggle('efficiency')}
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>КИМ (%)</span>
+                  <span>{t('results.statsTable.headers.kimPct')}</span>
                   {renderSortIcon('efficiency')}
                 </div>
               </th>
 
               <th
                 onClick={() => handleSortToggle('offcuts')}
-                title={getComparisonMetricHelp('offcuts')}
+                title={getComparisonMetricHelp('offcuts', locale)}
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Обрезки (мм)</span>
+                  <span>{t('results.statsTable.headers.offcutsMm')}</span>
                   {renderSortIcon('offcuts')}
                 </div>
               </th>
 
               <th
                 onClick={() => handleSortToggle('kerf')}
-                title={getComparisonMetricHelp('kerf')}
+                title={getComparisonMetricHelp('kerf', locale)}
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Стружка (мм)</span>
+                  <span>{t('results.statsTable.headers.kerfMm')}</span>
                   {renderSortIcon('kerf')}
                 </div>
               </th>
 
               <th
                 onClick={() => handleSortToggle('waste')}
-                title={getComparisonMetricHelp('waste')}
+                title={getComparisonMetricHelp('waste', locale)}
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Отходы всего (мм)</span>
+                  <span>{t('results.statsTable.headers.wasteMm')}</span>
                   {renderSortIcon('waste')}
                 </div>
               </th>
@@ -438,18 +452,18 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Деловой (мм)</span>
+                  <span>{t('results.statsTable.headers.reusableMm')}</span>
                   {renderSortIcon('reusable')}
                 </div>
               </th>
 
               <th
                 onClick={() => handleSortToggle('maxReusable')}
-                title={getComparisonMetricHelp('maxReusable')}
+                title={getComparisonMetricHelp('maxReusable', locale)}
                 className="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-200 transition-colors group"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Макс. остаток (мм)</span>
+                  <span>{t('results.statsTable.headers.maxReusableMm')}</span>
                   {renderSortIcon('maxReusable')}
                 </div>
               </th>
@@ -480,10 +494,10 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                   <tr key={row.id} className="hover:bg-slate-50/90 transition-colors">
                     <td className="py-2 px-3 font-mono font-bold text-slate-900">
                       <div className="flex items-center gap-1.5">
-                        <span>Карта №{row.barIndex}</span>
+                        <span>{t('calculation.remnants.sourceCard', { index: row.barIndex })}</span>
                         {showSingleBadge && (
                           <span className="bg-amber-100 text-amber-900 border border-amber-300 font-sans font-semibold px-1.5 py-0.2 rounded text-[10px]">
-                            одиночный
+                            {t('results.output.card.singleBadge')}
                           </span>
                         )}
                       </div>
@@ -491,12 +505,16 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
 
                     <td className="py-2 px-3 text-right font-mono font-bold text-blue-700 tabular-nums">
                       {split && split.batchCount > 0 && split.singleCount > 0
-                        ? `${row.barsCount} шт (${split.batchCount} пакетом + ${split.singleCount} одиночно)`
-                        : `${row.barsCount} шт.`}
+                        ? t('results.output.card.batchSplitBadge', {
+                            total: row.barsCount,
+                            batch: split.batchCount,
+                            single: split.singleCount,
+                          })
+                        : `${row.barsCount} ${t('common.units.pcs')}`}
                     </td>
 
                     <td className="py-2 px-3 text-right font-mono font-semibold text-slate-800 tabular-nums">
-                      {row.barSize.toLocaleString('ru-RU')}
+                      {formatNumber(row.barSize, 0, locale)}
                     </td>
 
                     <td
@@ -507,16 +525,19 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                     </td>
 
                     <td className={`py-2 px-3 text-right font-mono tabular-nums ${kimClass}`}>
-                      {row.efficiency.toFixed(1)}%
+                      {locale === 'ru' ? row.efficiency.toFixed(1) : formatNumber(row.efficiency, 1, locale)}%
                     </td>
 
                     <td
-                      title={`Торцовка: ${item.trimPerBar} мм + концевой обрезок: ${item.scrapPerBar} мм`}
+                      title={t('results.statsTable.offcutsCellTitle', {
+                        trim: item.trimPerBar,
+                        scrap: item.scrapPerBar,
+                      })}
                       className={`py-2 px-3 text-right font-mono tabular-nums ${
                         item.offcutsDisplay > 0 ? 'text-rose-700 font-semibold' : 'text-slate-400'
                       }`}
                     >
-                      {item.offcutsDisplay.toLocaleString('ru-RU')}
+                      {formatNumber(item.offcutsDisplay, 0, locale)}
                     </td>
 
                     <td
@@ -524,7 +545,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                         item.kerfDisplay > 0 ? 'text-slate-700 font-medium' : 'text-slate-400'
                       }`}
                     >
-                      {item.kerfDisplay.toLocaleString('ru-RU')}
+                      {formatNumber(item.kerfDisplay, 0, locale)}
                     </td>
 
                     <td
@@ -532,7 +553,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                         item.wasteDisplay > 0 ? 'text-slate-900 font-bold' : 'text-slate-400'
                       }`}
                     >
-                      {item.wasteDisplay.toLocaleString('ru-RU')}
+                      {formatNumber(item.wasteDisplay, 0, locale)}
                     </td>
 
                     <td
@@ -540,7 +561,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                         item.reusableDisplay > 0 ? 'text-amber-700 font-bold' : 'text-slate-400'
                       }`}
                     >
-                      {item.reusableDisplay.toLocaleString('ru-RU')}
+                      {formatNumber(item.reusableDisplay, 0, locale)}
                     </td>
 
                     <td
@@ -548,7 +569,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
                         item.reusablePerBar > 0 ? 'text-amber-800 font-semibold' : 'text-slate-400'
                       }`}
                     >
-                      {item.reusablePerBar > 0 ? item.reusablePerBar.toLocaleString('ru-RU') : '—'}
+                      {item.reusablePerBar > 0 ? formatNumber(item.reusablePerBar, 0, locale) : '—'}
                     </td>
                   </tr>
                 );
@@ -556,7 +577,7 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
             ) : (
               <tr>
                 <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">
-                  Нет карт, соответствующих выбранным фильтрам
+                  {t('results.statsTable.emptyFiltered')}
                 </td>
               </tr>
             )}
@@ -566,34 +587,42 @@ export const CuttingStatsTable: React.FC<CuttingStatsTableProps> = ({
             <tfoot>
               <tr className="bg-slate-900 text-white font-mono text-[11px] font-bold">
                 <td className="py-2.5 px-3 font-sans">
-                  Итого ({totals.cardsCount} карт)
+                  {plural('results.statsTable.totalsLabel', totals.cardsCount)}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-blue-300">
-                  {totals.totalBars.toLocaleString('ru-RU')} шт.
+                  {formatNumber(totals.totalBars, 0, locale)} {t('common.units.pcs')}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-slate-200">
-                  {(totals.totalStockMm / 1000).toFixed(2)} м
+                  {locale === 'ru'
+                    ? (totals.totalStockMm / 1000).toFixed(2)
+                    : formatMeters(totals.totalStockMm, 2, locale)}{' '}
+                  {t('common.units.m')}
                 </td>
                 <td className="py-2.5 px-3 font-sans font-normal text-slate-400">
-                  Суммы с учетом повторений карт
+                  {t('results.statsTable.totalsNote')}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-emerald-400">
-                  {totals.weightedKim.toFixed(2)}%
+                  {locale === 'ru'
+                    ? totals.weightedKim.toFixed(2)
+                    : formatNumber(totals.weightedKim, 2, locale)}
+                  %
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-rose-300">
-                  {totals.totalOffcutsMm.toLocaleString('ru-RU')} мм
+                  {formatNumber(totals.totalOffcutsMm, 0, locale)} {t('common.units.mm')}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-slate-300">
-                  {totals.totalKerfMm.toLocaleString('ru-RU')} мм
+                  {formatNumber(totals.totalKerfMm, 0, locale)} {t('common.units.mm')}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-white">
-                  {totals.totalWasteMm.toLocaleString('ru-RU')} мм
+                  {formatNumber(totals.totalWasteMm, 0, locale)} {t('common.units.mm')}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-amber-300">
-                  {totals.totalReusableMm.toLocaleString('ru-RU')} мм
+                  {formatNumber(totals.totalReusableMm, 0, locale)} {t('common.units.mm')}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums text-amber-200">
-                  {totals.maxReusableMm > 0 ? `${totals.maxReusableMm.toLocaleString('ru-RU')} мм` : '—'}
+                  {totals.maxReusableMm > 0
+                    ? `${formatNumber(totals.maxReusableMm, 0, locale)} ${t('common.units.mm')}`
+                    : '—'}
                 </td>
               </tr>
             </tfoot>

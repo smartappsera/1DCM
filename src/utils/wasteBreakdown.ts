@@ -85,3 +85,24 @@ export function getSolutionWasteBreakdown(
     scrapMm,
   };
 }
+
+/**
+ * Наибольший цельный неделовой концевой обрезок (мм) среди всех карт решения.
+ */
+export function computeMaxOffcutFromSolution(
+  solution: Pick<FullOptimizationSolution, 'rows'> | null | undefined
+): number {
+  if (!solution || !solution.rows || solution.rows.length === 0) {
+    return 0;
+  }
+  let maxLen = 0;
+  for (const row of solution.rows) {
+    if (row.isReusable) continue;
+    const scrapMm = getRowWasteBreakdown(row).scrapMm;
+    if (scrapMm > maxLen) {
+      maxLen = scrapMm;
+    }
+  }
+  return maxLen;
+}
+

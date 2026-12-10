@@ -1,8 +1,8 @@
 import React from 'react';
+import type { HatchPatternCode } from '../types/cutting';
 
 export interface HatchPattern {
-  id: string;
-  name: string;
+  id: HatchPatternCode;
   shortSymbol: string;
   style: React.CSSProperties;
 }
@@ -14,7 +14,6 @@ export interface HatchPattern {
 export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   {
     id: 'diag_right',
-    name: 'Наклонная вправо',
     shortSymbol: '//',
     style: {
       backgroundImage:
@@ -23,7 +22,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'diag_left',
-    name: 'Наклонная влево',
     shortSymbol: '\\\\',
     style: {
       backgroundImage:
@@ -32,7 +30,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'vertical',
-    name: 'Вертикальная тонкая',
     shortSymbol: '||',
     style: {
       backgroundImage:
@@ -41,7 +38,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'horizontal',
-    name: 'Горизонтальная тонкая',
     shortSymbol: '==',
     style: {
       backgroundImage:
@@ -50,7 +46,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'cross_hatch',
-    name: 'Прямая тонкая сетка',
     shortSymbol: '##',
     style: {
       backgroundImage:
@@ -59,7 +54,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'diag_cross',
-    name: 'Ромбовидная тонкая сетка',
     shortSymbol: 'XX',
     style: {
       backgroundImage:
@@ -68,7 +62,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'dots',
-    name: 'Мелкие точки',
     shortSymbol: '··',
     style: {
       backgroundImage: 'radial-gradient(#1e293b 1px, transparent 1px)',
@@ -78,7 +71,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'dense_dots',
-    name: 'Сетка точек',
     shortSymbol: '••',
     style: {
       backgroundImage: 'radial-gradient(#1e293b 1.5px, transparent 1.5px)',
@@ -88,7 +80,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'zigzag',
-    name: 'Тонкий шеврон',
     shortSymbol: 'VV',
     style: {
       backgroundImage:
@@ -99,7 +90,6 @@ export const MONO_HATCH_PATTERNS: HatchPattern[] = [
   },
   {
     id: 'bars_sparse',
-    name: 'Редкий тонкий штрих',
     shortSymbol: '| |',
     style: {
       backgroundImage:

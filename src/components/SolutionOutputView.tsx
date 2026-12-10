@@ -17,9 +17,13 @@ import {
   Check,
 } from 'lucide-react';
 import { getPatternForLength } from '../utils/hatchPatterns';
+import { formatHatchPatternName } from '../utils/engineMessages';
 import { getRowWasteBreakdown, getSolutionWasteBreakdown } from '../utils/wasteBreakdown';
 import { getBatchRowSplit } from '../utils/cutting/metrics';
 import { CuttingStatsTable } from './CuttingStatsTable';
+import { useI18n } from '../i18n';
+import { formatMeters, formatNumber } from '../utils/numberFormat';
+import { FORMULA_MULTIPLY_CHAR } from '../constants/defaultData';
 
 interface SolutionOutputViewProps {
   solution: FullOptimizationSolution | null;
@@ -38,6 +42,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
   onExportExcel,
   onPrint,
 }) => {
+  const { t, plural, locale } = useI18n();
   const [isFormulaHelpOpen, setIsFormulaHelpOpen] = useState(false);
   const [highContrastMono, setHighContrastMono] = useState(false);
   const [selectedLengths, setSelectedLengths] = useState<Set<number>>(() => new Set());
@@ -115,7 +120,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
           id: `${r.id}_single_${i + 1}`,
           barIndex: barNum++,
           barsCount: 1,
-          formula: r.formula.replace(/^\d+х\{/, '1х{'),
+          formula: r.formula.replace(/^\d+[x\u0445]\{/, `1${FORMULA_MULTIPLY_CHAR}{`),
         });
       }
     });
@@ -135,13 +140,16 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
     [solution]
   );
 
+  const formatSummaryMeters = (mm: number) =>
+    locale === 'ru' ? (mm / 1000).toFixed(2) : formatMeters(mm, 2, locale);
+
   if (!solution || solution.rows.length === 0) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-12 text-center shadow-xs">
         <Layers className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-        <h3 className="text-base font-semibold text-slate-800">Решение еще не рассчитано</h3>
+        <h3 className="text-base font-semibold text-slate-800">{t('results.output.empty.title')}</h3>
         <p className="text-xs text-slate-500 mt-1">
-          Перейдите во вкладку «Спецификация и склад» и нажмите кнопку «Рассчитать раскрой».
+          {t('results.output.empty.description')}
         </p>
       </div>
     );
@@ -155,13 +163,16 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2.5">
               <span className="text-lg font-black tracking-tight text-white uppercase">
-                Итоги раскроя
+                {t('results.output.summary.heading')}
               </span>
               <span className="text-xs text-slate-400 font-mono">
-                Карт раскроя:{' '}
+                {t('results.output.summary.patternsLabel')}{' '}
                 <strong className="text-slate-200">
                   {selectedLengths.size > 0
-                    ? `${filteredRows.length} из ${displayedRows.length}`
+                    ? t('results.output.summary.filteredOfTotal', {
+                        filtered: filteredRows.length,
+                        total: displayedRows.length,
+                      })
                     : displayedRows.length}
                 </strong>
               </span>
@@ -173,14 +184,14 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
             {/* 1. КИМ */}
             <div className="bg-slate-800/80 p-3 rounded-lg border border-slate-700/80">
               <span className="text-slate-400 block text-[11px] mb-1">
-                1. КИМ:
+                {t('results.output.summary.kimLabel')}
               </span>
               <div className="flex items-baseline gap-2">
                 <strong className="font-mono text-xl font-black text-emerald-400 tabular-nums">
-                  {solution.overallKIM.toFixed(2).replace('.', ',')}%
+                  {formatNumber(solution.overallKIM, 2, locale)}{t('common.units.percent')}
                 </strong>
                 <span className="text-[10px] text-slate-400 font-mono tabular-nums">
-                  ({solution.totalBarsUsed} проф.)
+                  {plural('results.output.summary.barsUsed', solution.totalBarsUsed)}
                 </span>
               </div>
             </div>
@@ -188,53 +199,59 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
             {/* 2. Суммарная длина материала */}
             <div className="bg-slate-800/80 p-3 rounded-lg border border-slate-700/80">
               <span className="text-slate-400 block text-[11px] mb-1">
-                2. Суммарная длина материала:
+                {t('results.output.summary.totalMaterialLabel')}
               </span>
               <strong className="font-mono text-base text-blue-400 tabular-nums">
-                {solution.totalStockLength.toLocaleString('ru-RU')}{' '}
-                <span className="text-xs font-normal text-slate-400">мм</span>
+                {formatNumber(solution.totalStockLength, 0, locale)}{' '}
+                <span className="text-xs font-normal text-slate-400">{t('common.units.mm')}</span>
               </strong>
               <span className="text-[10px] text-slate-400 block font-mono tabular-nums">
-                ({(solution.totalStockLength / 1000).toFixed(2)} м)
+                ({formatSummaryMeters(solution.totalStockLength)} {t('common.units.m')})
               </span>
             </div>
 
             {/* 3. Деловой отход */}
             <div className="bg-slate-800/80 p-3 rounded-lg border border-slate-700/80">
               <span className="text-slate-400 block text-[11px] mb-1">
-                3. Деловой остаток:
+                {t('results.output.summary.reusableLabel')}
               </span>
               <strong className="font-mono text-base text-amber-400 tabular-nums">
-                {solution.totalReusableLength.toLocaleString('ru-RU')}{' '}
-                <span className="text-xs font-normal text-slate-400">мм</span>
+                {formatNumber(solution.totalReusableLength, 0, locale)}{' '}
+                <span className="text-xs font-normal text-slate-400">{t('common.units.mm')}</span>
               </strong>
               <span className="text-[10px] text-slate-400 block font-mono tabular-nums">
-                ({(solution.totalReusableLength / 1000).toFixed(2)} м)
+                ({formatSummaryMeters(solution.totalReusableLength)} {t('common.units.m')})
               </span>
             </div>
 
             {/* 4. Отход: Обрезки + Стружка */}
             <div className="bg-slate-800/80 p-3 rounded-lg border border-slate-700/80">
               <span className="text-slate-400 block text-[11px] mb-1">
-                4. Отходы (обрезки + стружка):
+                {t('results.output.summary.wasteLabel')}
               </span>
               <div className="flex items-baseline gap-2 flex-wrap">
                 <strong className="font-mono text-base text-rose-400 tabular-nums">
-                  {wasteBreakdown.totalWasteMm.toLocaleString('ru-RU')}{' '}
-                  <span className="text-xs font-normal text-slate-400">мм</span>
+                  {formatNumber(wasteBreakdown.totalWasteMm, 0, locale)}{' '}
+                  <span className="text-xs font-normal text-slate-400">{t('common.units.mm')}</span>
                 </strong>
                 <span className="text-[10px] text-slate-400 font-mono tabular-nums">
-                  ({(wasteBreakdown.totalWasteMm / 1000).toFixed(2)} м)
+                  ({formatSummaryMeters(wasteBreakdown.totalWasteMm)} {t('common.units.m')})
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-mono mt-1 tabular-nums">
                 <span className="text-rose-300">
-                  Обрезки: <strong>{wasteBreakdown.offcutsMm.toLocaleString('ru-RU')} мм</strong>{' '}
-                  <span className="text-slate-400">({(wasteBreakdown.offcutsMm / 1000).toFixed(2)} м)</span>
+                  {t('results.output.summary.offcutsLabel')}{' '}
+                  <strong>{formatNumber(wasteBreakdown.offcutsMm, 0, locale)} {t('common.units.mm')}</strong>{' '}
+                  <span className="text-slate-400">
+                    ({formatSummaryMeters(wasteBreakdown.offcutsMm)} {t('common.units.m')})
+                  </span>
                 </span>
                 <span className="text-slate-300">
-                  Стружка: <strong>{wasteBreakdown.kerfMm.toLocaleString('ru-RU')} мм</strong>{' '}
-                  <span className="text-slate-400">({(wasteBreakdown.kerfMm / 1000).toFixed(2)} м)</span>
+                  {t('results.output.summary.kerfLabel')}{' '}
+                  <strong>{formatNumber(wasteBreakdown.kerfMm, 0, locale)} {t('common.units.mm')}</strong>{' '}
+                  <span className="text-slate-400">
+                    ({formatSummaryMeters(wasteBreakdown.kerfMm)} {t('common.units.m')})
+                  </span>
                 </span>
               </div>
             </div>
@@ -259,7 +276,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                 }`}
               >
                 <LayoutList className="w-3.5 h-3.5" />
-                <span>Карты</span>
+                <span>{t('results.output.controls.viewCards')}</span>
               </button>
               <button
                 type="button"
@@ -271,7 +288,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                 }`}
               >
                 <Table2 className="w-3.5 h-3.5" />
-                <span>Таблица (без графики)</span>
+                <span>{t('results.output.controls.viewTable')}</span>
               </button>
             </div>
 
@@ -283,7 +300,9 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                   onChange={(e) => handleToggleGraphics(e.target.checked)}
                   className="w-4 h-4 rounded text-blue-600 cursor-pointer"
                 />
-                <span className="font-semibold text-slate-800">Отображать графику</span>
+                <span className="font-semibold text-slate-800">
+                  {t('results.output.controls.showGraphics')}
+                </span>
               </label>
             )}
 
@@ -294,7 +313,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                 onChange={(e) => handleToggleGroupSolutions(e.target.checked)}
                 className="w-4 h-4 rounded text-blue-600 cursor-pointer"
               />
-              <span>Группировать решение</span>
+              <span>{t('results.output.controls.groupSolutions')}</span>
             </label>
 
             {viewMode === 'cards' && (
@@ -306,7 +325,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                   className="w-4 h-4 rounded text-slate-900 cursor-pointer"
                 />
                 <span className="text-[11px] font-semibold text-slate-900">
-                  Для Ч/Б печати (штриховка)
+                  {t('results.output.controls.bwPrintHatch')}
                 </span>
               </label>
             )}
@@ -318,7 +337,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Excel (.xlsx)</span>
+              <span>{t('results.output.controls.exportExcel')}</span>
             </button>
 
             <button
@@ -326,7 +345,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Printer className="w-3.5 h-3.5 text-slate-600" />
-              <span>Печать</span>
+              <span>{t('results.output.controls.print')}</span>
             </button>
           </div>
         </div>
@@ -337,7 +356,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
           {highContrastMono && allUniqueLengths.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                Фильтр по деталям (Ч/Б):
+                {t('results.output.legend.bwFilterLabel')}
               </span>
               {allUniqueLengths.map((len) => {
                 const pat = getPatternForLength(len, allUniqueLengths);
@@ -352,8 +371,8 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                     aria-pressed={isSelected}
                     title={
                       isSelected
-                        ? `Убрать деталь ${len} мм из фильтра`
-                        : `Показать карты с деталью ${len} мм`
+                        ? t('results.output.legend.removePartTitle', { length: len })
+                        : t('results.output.legend.showPartTitle', { length: len })
                     }
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs transition-all cursor-pointer border ${
                       isSelected
@@ -367,7 +386,9 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                       style={{ ...pat.style, width: '26px', height: '14px' }}
                       className="border border-slate-700 rounded-2xs inline-block shrink-0 shadow-2xs"
                     />
-                    <span className="font-mono font-bold text-slate-900">{len} мм</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {len} {t('common.units.mm')}
+                    </span>
                     <span className="text-[10px] text-slate-500 font-mono">({pat.shortSymbol})</span>
                     {isSelected && <Check className="w-3 h-3 text-blue-600 shrink-0" />}
                   </button>
@@ -381,7 +402,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                   className="flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Сбросить ({selectedLengths.size})</span>
+                  <span>{t('results.output.legend.resetCount', { count: selectedLengths.size })}</span>
                 </button>
               )}
             </div>
@@ -392,9 +413,9 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span
                 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider"
-                title="Нажмите на деталь, чтобы скрыть карты без нее. Поддерживается выбор нескольких деталей."
+                title={t('results.output.legend.filterTooltip')}
               >
-                Детали (фильтр):
+                {t('results.output.legend.colorFilterLabel')}
               </span>
               {allUniquePieces.map((piece) => {
                 const isSelected = selectedLengths.has(piece.length);
@@ -408,8 +429,8 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                     aria-pressed={isSelected}
                     title={
                       isSelected
-                        ? `Убрать деталь ${piece.length} мм из фильтра`
-                        : `Показать карты с деталью ${piece.length} мм`
+                        ? t('results.output.legend.removePartTitle', { length: piece.length })
+                        : t('results.output.legend.showPartTitle', { length: piece.length })
                     }
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs transition-all cursor-pointer border ${
                       isSelected
@@ -423,7 +444,9 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                       style={{ backgroundColor: piece.color }}
                       className="w-4 h-3.5 border border-slate-400 rounded-2xs inline-block shrink-0 shadow-2xs"
                     />
-                    <span className="font-mono font-bold text-slate-900">{piece.length} мм</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {piece.length} {t('common.units.mm')}
+                    </span>
                     {piece.mark && (
                       <span className="text-[10px] text-blue-700 font-semibold font-mono">
                         ({piece.mark})
@@ -441,7 +464,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                   className="flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Сбросить ({selectedLengths.size})</span>
+                  <span>{t('results.output.legend.resetCount', { count: selectedLengths.size })}</span>
                 </button>
               )}
             </div>
@@ -454,7 +477,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors ml-auto cursor-pointer whitespace-nowrap shrink-0"
           >
             <HelpCircle className="w-3.5 h-3.5 text-blue-600" />
-            <span>Расшифровка формулы раскроя</span>
+            <span>{t('results.output.formulaHelp.toggle')}</span>
             {isFormulaHelpOpen ? (
               <ChevronUp className="w-3.5 h-3.5" />
             ) : (
@@ -467,35 +490,53 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
         {isFormulaHelpOpen && (
           <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-2 animate-in fade-in duration-150">
             <div className="font-bold text-slate-900 text-xs flex flex-wrap items-center gap-2">
-              <span>Принцип формирования формулы:</span>
+              <span>{t('results.output.formulaHelp.principleLabel')}</span>
               <span className="font-mono bg-white px-2.5 py-1 rounded border border-blue-300 text-blue-900 font-bold shadow-2xs">
-                20х&#123;[10] + &lt;800х7 + 150х2&gt; + !&lt;&gt; + (3х11+57)&#125;=6000
+                {t('results.output.formulaHelp.exampleFormula')}
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px] text-slate-700 pt-1">
               <div className="bg-white p-2.5 rounded border border-slate-200 shadow-2xs">
-                <strong className="font-mono text-blue-700 block mb-0.5">20х&#123;...&#125;</strong>
-                Количество одинаковых заготовок (профилей) по данной карте раскроя.
+                <strong className="font-mono text-blue-700 block mb-0.5">
+                  {t('results.output.formulaHelp.cards.barsCount.title')}
+                </strong>
+                {t('results.output.formulaHelp.cards.barsCount.desc')}
               </div>
               <div className="bg-white p-2.5 rounded border border-slate-200 shadow-2xs">
-                <strong className="font-mono text-blue-700 block mb-0.5">[10] или []</strong>
-                В квадратных скобках — размер торцовки (кромки). Если торцовка не задана, указывается <code>[]</code>.
+                <strong className="font-mono text-blue-700 block mb-0.5">
+                  {t('results.output.formulaHelp.cards.trim.title')}
+                </strong>
+                {t('results.output.formulaHelp.cards.trim.descPrefix')}
+                <code>[]</code>
+                {t('results.output.formulaHelp.cards.trim.descSuffix')}
               </div>
               <div className="bg-white p-2.5 rounded border border-slate-200 shadow-2xs">
-                <strong className="font-mono text-blue-700 block mb-0.5">&lt;800х7 + 150х2&gt;</strong>
-                В треугольных скобках — получаемые детали с количеством (длина × шт).
+                <strong className="font-mono text-blue-700 block mb-0.5">
+                  {t('results.output.formulaHelp.cards.pieces.title')}
+                </strong>
+                {t('results.output.formulaHelp.cards.pieces.desc')}
               </div>
               <div className="bg-white p-2.5 rounded border border-slate-200 shadow-2xs">
-                <strong className="font-mono text-blue-700 block mb-0.5">!&lt;1200&gt; или !&lt;&gt;</strong>
-                Размер делового остатка со знаком <code>!</code>. Если делового остатка нет, пишется <code>!&lt;&gt;</code>.
+                <strong className="font-mono text-blue-700 block mb-0.5">
+                  {t('results.output.formulaHelp.cards.reusable.title')}
+                </strong>
+                {t('results.output.formulaHelp.cards.reusable.descPrefix')}
+                <code>!</code>
+                {t('results.output.formulaHelp.cards.reusable.descMiddle')}
+                <code>!&lt;&gt;</code>
+                {t('results.output.formulaHelp.cards.reusable.descSuffix')}
               </div>
               <div className="bg-white p-2.5 rounded border border-slate-200 shadow-2xs">
-                <strong className="font-mono text-blue-700 block mb-0.5">(3х11+57)</strong>
-                В круглых скобках — отходы: стружка (ширина реза × количество резов) + концевой обрезок.
+                <strong className="font-mono text-blue-700 block mb-0.5">
+                  {t('results.output.formulaHelp.cards.waste.title')}
+                </strong>
+                {t('results.output.formulaHelp.cards.waste.desc')}
               </div>
               <div className="bg-white p-2.5 rounded border border-slate-200 shadow-2xs">
-                <strong className="font-mono text-blue-700 block mb-0.5">=6000</strong>
-                Номинальная длина исходной заготовки со склада в миллиметрах.
+                <strong className="font-mono text-blue-700 block mb-0.5">
+                  {t('results.output.formulaHelp.cards.stockLength.title')}
+                </strong>
+                {t('results.output.formulaHelp.cards.stockLength.desc')}
               </div>
             </div>
           </div>
@@ -512,22 +553,37 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
             <span>
               {tailBarsUsed > 0 || nonMultipleDetails.length > 0 ? (
                 <>
-                  <strong>Пакетный рез по {batchSize}:</strong>{' '}
-                  {batchBarsUsed} заготовок пакетом ({packagesCount} пакетов), {tailBarsUsed} одиночно
+                  <strong>{t('results.output.batch.title', { size: batchSize })}</strong>{' '}
+                  {t('results.output.batch.mixedSummary', {
+                    barsInBatch: plural('results.output.batch.barsInBatch', batchBarsUsed),
+                    packagesParen: plural('results.output.batch.packagesParen', packagesCount),
+                    tailSingle: t('results.output.batch.tailSingle', { count: tailBarsUsed }),
+                  })}
                   {nonMultipleDetails.length > 0 && (
                     <>
                       {' '}
-                      (детали с количеством, не кратным {batchSize}:{' '}
-                      {nonMultipleDetails
-                        .map((d) => `${d.length} мм — ${d.quantity} шт. (хвост ${d.tailQuantity})`)
-                        .join(', ')}
-                      )
+                      {t('results.output.batch.nonMultipleWrapper', {
+                        size: batchSize,
+                        details: nonMultipleDetails
+                          .map((d) =>
+                            t('results.output.batch.nonMultipleItem', {
+                              length: d.length,
+                              quantity: d.quantity,
+                              tailQuantity: d.tailQuantity,
+                            })
+                          )
+                          .join(', '),
+                      })}
                     </>
                   )}
                 </>
               ) : (
                 <>
-                  <strong>Пакетный рез по {batchSize}:</strong> все заготовки пакетом ({batchBarsUsed} заготовок, {packagesCount} пакетов)
+                  <strong>{t('results.output.batch.title', { size: batchSize })}</strong>{' '}
+                  {t('results.output.batch.allBatchSummary', {
+                    bars: plural('results.output.batch.barsWord', batchBarsUsed),
+                    packages: plural('results.output.batch.packagesWord', packagesCount),
+                  })}
                 </>
               )}
             </span>
@@ -547,7 +603,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
           {filteredRows.length === 0 ? (
             <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2">
               <p className="text-xs text-slate-600 font-medium">
-                Нет карт раскроя, содержащих выбранные детали.
+                {t('results.output.emptyFiltered.message')}
               </p>
               <button
                 type="button"
@@ -555,7 +611,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Сбросить фильтр</span>
+                <span>{t('results.output.emptyFiltered.resetButton')}</span>
               </button>
             </div>
           ) : (
@@ -581,10 +637,10 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                     {settings.edgeTrim > 0 && (
                       <div
                         style={{ width: `${Math.max(1.5, (settings.edgeTrim / row.barSize) * 100)}%` }}
-                        title={`Кромка/торцовка (обрезок): ${settings.edgeTrim} мм`}
+                        title={t('results.output.card.trimTitle', { mm: settings.edgeTrim })}
                         className="bg-black text-white border-r-[10px] border-black flex items-center justify-center text-[10px] font-mono font-bold select-none shrink-0 min-w-[16px]"
                       >
-                        Т
+                        {t('results.output.card.trimMarker')}
                       </div>
                     )}
 
@@ -623,8 +679,8 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                             <div
                               key={item.id}
                               style={pieceStyle}
-                              title={`Деталь: ${item.length} мм ${
-                                highContrastMono ? `(${hatchPattern.name})` : ''
+                              title={`${t('results.output.card.pieceTitle', { length: item.length })}${
+                                highContrastMono ? ` (${formatHatchPatternName(hatchPattern.id, t)})` : ''
                               }`}
                               className={`h-full flex items-center justify-center font-mono font-bold select-none transition-transform hover:brightness-105 px-0.5 shrink-0 ${borderStyle}`}
                             >
@@ -647,9 +703,11 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                     {/* Waste / Remnant stretches to 100% of the bar with flex-1 */}
                     {((row.reusableRemnant || 0) + (row.scrapRemnant || 0)) > 0 && (
                       <div
-                        title={`${
-                          row.isReusable ? 'Деловой остаток' : 'Неделовой обрезок'
-                        }: ${row.isReusable ? row.reusableRemnant : row.scrapRemnant} мм`}
+                        title={
+                          row.isReusable
+                            ? t('results.output.card.reusableTitle', { length: row.reusableRemnant })
+                            : t('results.output.card.scrapTitle', { length: row.scrapRemnant })
+                        }
                         className={`h-full flex-1 flex items-center justify-center font-mono font-bold text-xs select-none px-2 min-w-[20px] truncate ${
                           row.isReusable
                             ? highContrastMono
@@ -663,8 +721,8 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                         {((row.reusableRemnant || 0) + (row.scrapRemnant || 0)) >= 10 && (
                           <span className="truncate">
                             {row.isReusable
-                              ? `${row.reusableRemnant} (Ост)`
-                              : `${row.scrapRemnant} (Обр)`}
+                              ? t('engine.mark.patternReusable', { length: row.reusableRemnant })
+                              : t('results.output.card.scrapRemainder', { length: row.scrapRemnant })}
                           </span>
                         )}
                       </div>
@@ -673,8 +731,10 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
 
                   {/* Dimension scale label below bar */}
                   <div className="flex justify-between items-center text-[10px] font-mono text-slate-400 mt-1 px-1">
-                    <span className="font-semibold text-slate-600">0 мм</span>
-                    <span>{row.barSize} мм</span>
+                    <span className="font-semibold text-slate-600">0 {t('common.units.mm')}</span>
+                    <span>
+                      {row.barSize} {t('common.units.mm')}
+                    </span>
                   </div>
                 </div>
               );
@@ -689,7 +749,7 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                     {/* Left section: Карта №, Количество, Длина, КИМ, Математическая запись */}
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="bg-slate-900 text-white font-mono font-bold px-2 py-0.5 rounded text-xs">
-                        Карта №{row.barIndex}
+                        {t('calculation.remnants.sourceCard', { index: row.barIndex })}
                       </span>
                       {(() => {
                         const batchSize =
@@ -707,12 +767,16 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                           <>
                             <span className="bg-blue-100 text-blue-900 font-mono font-bold px-2 py-0.5 rounded text-xs">
                               {split && split.batchCount > 0 && split.singleCount > 0
-                                ? `${row.barsCount} шт (${split.batchCount} пакетом + ${split.singleCount} одиночно)`
-                                : `${row.barsCount} шт.`}
+                                ? t('results.output.card.batchSplitBadge', {
+                                    total: row.barsCount,
+                                    batch: split.batchCount,
+                                    single: split.singleCount,
+                                  })
+                                : `${row.barsCount} ${t('common.units.pcs')}`}
                             </span>
                             {showSingleBadge && (
                               <span className="bg-amber-100 text-amber-900 border border-amber-300 font-semibold px-2 py-0.5 rounded text-[11px]">
-                                одиночный
+                                {t('results.output.card.singleBadge')}
                               </span>
                             )}
                           </>
@@ -720,11 +784,11 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                       })()}
                       <span className="text-slate-400">·</span>
                       <span className="font-bold text-slate-800 font-mono text-xs">
-                        {row.barSize} мм
+                        {row.barSize} {t('common.units.mm')}
                       </span>
                       <span className="text-slate-400">·</span>
                       <span className="text-slate-600 text-xs">
-                        КИМ:{' '}
+                        {t('results.output.card.kimLabel')}{' '}
                         <strong className="text-blue-700 font-mono font-bold">
                           {row.efficiency}%
                         </strong>
@@ -745,31 +809,38 @@ export const SolutionOutputView: React.FC<SolutionOutputViewProps> = ({
                             : 'bg-slate-100 text-slate-400 border border-slate-200'
                         }`}
                       >
-                        Деловой: {row.isReusable && row.reusableRemnant ? `${row.reusableRemnant} мм` : '0 мм'}
+                        {t('results.output.card.reusableBadgeLabel')}{' '}
+                        {row.isReusable && row.reusableRemnant
+                          ? `${row.reusableRemnant} ${t('common.units.mm')}`
+                          : `0 ${t('common.units.mm')}`}
                       </span>
 
                       {/* Обрезки (торцовка + неделовой остаток) */}
                       <span
-                        title={`Обрезки = торцовка (${wb.trimMm} мм) + концевой остаток (${wb.scrapMm} мм). Всего отход с резом: ${wb.totalWasteMm} мм`}
+                        title={t('results.output.card.offcutsTitle', {
+                          trim: wb.trimMm,
+                          scrap: wb.scrapMm,
+                          waste: wb.totalWasteMm,
+                        })}
                         className={`font-mono text-xs font-bold px-2 py-0.5 rounded tabular-nums ${
                           wb.offcutsMm > 0
                             ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
                             : 'bg-slate-100 text-slate-400 border border-slate-200'
                         }`}
                       >
-                        Обрезки: {wb.offcutsMm} мм
+                        {t('results.output.card.offcutsBadgeLabel')} {wb.offcutsMm} {t('common.units.mm')}
                       </span>
 
                       {/* Стружка (потери на рез) */}
                       <span
-                        title={`Стружка (потери металла на ширину пропила). Всего отход: ${wb.totalWasteMm} мм`}
+                        title={t('results.output.card.kerfTitle', { waste: wb.totalWasteMm })}
                         className={`font-mono text-xs font-bold px-2 py-0.5 rounded tabular-nums ${
                           wb.kerfMm > 0
                             ? 'bg-slate-100 text-slate-700 border border-slate-300 shadow-2xs'
                             : 'bg-slate-100 text-slate-400 border border-slate-200'
                         }`}
                       >
-                        Стружка: {wb.kerfMm} мм
+                        {t('results.output.card.kerfBadgeLabel')} {wb.kerfMm} {t('common.units.mm')}
                       </span>
                     </div>
                   </div>

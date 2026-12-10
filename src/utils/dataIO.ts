@@ -14,6 +14,35 @@ import {
   getBatchRowSplit,
 } from './cutting/metrics';
 import { resolveIndexTargetRemnantLength } from './cuttingEngine';
+import { DEFAULT_REUSABLE_REMNANT_MARK_RU } from '../constants/defaultData';
+import {
+  pluralFor,
+  tFor,
+  type Locale,
+  type PluralKey,
+  type TranslationKey,
+  type TranslationParams,
+} from '../i18n';
+import { formatRemnantMark } from './engineMessages';
+import { formatMeters, formatNumber } from './numberFormat';
+
+type TranslateFn = (key: TranslationKey, params?: TranslationParams) => string;
+type PluralFn = (key: PluralKey, count: number, params?: TranslationParams) => string;
+
+const getRuRemnantMark = (r: { mark?: string; markCode?: RemnantItem['markCode'] }): string =>
+  r.mark ||
+  (r.markCode
+    ? formatRemnantMark(r.markCode, (k, p) => tFor('ru', k, p))
+    : DEFAULT_REUSABLE_REMNANT_MARK_RU);
+
+const getLocalizedRemnantMark = (
+  r: { mark?: string; markCode?: RemnantItem['markCode'] },
+  t: TranslateFn
+): string =>
+  r.mark ||
+  (r.markCode
+    ? formatRemnantMark(r.markCode, t)
+    : t('engine.mark.reusableRemnant'));
 
 export interface ExportableItem {
   length: number;
@@ -87,7 +116,7 @@ export function exportRemnantsToXml(
     remnants.map((r) => ({
       length: r.length,
       quantity: r.quantity,
-      mark: r.mark || 'Деловой остаток',
+      mark: getRuRemnantMark(r),
       notes: r.notes || '',
     })),
     'Склад',
@@ -234,13 +263,14 @@ export function updateWarehouseMaterialCsv(
   }
 
   newRemnants.forEach((r) => {
+    const markLabel = getRuRemnantMark(r);
     if (hasMaterialColumn) {
       outputLines.push(
-        `${r.length}${delimiter}${r.quantity}${delimiter}"${r.mark || 'Деловой остаток'}"${delimiter}"${targetMaterial}"`
+        `${r.length}${delimiter}${r.quantity}${delimiter}"${markLabel}"${delimiter}"${targetMaterial}"`
       );
     } else {
       outputLines.push(
-        `${r.length}${delimiter}${r.quantity}${delimiter}"${r.mark || 'Деловой остаток'}"`
+        `${r.length}${delimiter}${r.quantity}${delimiter}"${markLabel}"`
       );
     }
   });
@@ -659,8 +689,12 @@ export function exportSolutionToExcel(
   solution: FullOptimizationSolution,
   settings: AppSettings,
   stockInput: StockItem[],
-  demandInput: DemandItem[]
-) {
+  demandInput: DemandItem[],
+  t: TranslateFn = (key, params) => tFor('ru', key, params),
+  locale: Locale = 'ru',
+  plural: PluralFn = (key, count, params) => pluralFor(locale, key, count, params),
+  options?: { skipDownload?: boolean }
+): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
   const solWb = getSolutionWasteBreakdown(solution);
   const maxRemnantMm = computeMaxReusableRemnantFromSolution(solution);
@@ -673,60 +707,154 @@ export function exportSolutionToExcel(
 
   const batchInfo = solution.batchInfo;
   const isGrouped = settings.groupSolutions !== false;
+  const mmUnit = t('common.units.mm');
+  const mUnit = t('common.units.m');
+  const fmtMeters = (mm: number) =>
+    locale === 'ru' ? (mm / 1000).toFixed(2) : formatMeters(mm, 2, locale);
+  const kimStr =
+    locale === 'ru'
+      ? solution.overallKIM.toFixed(2)
+      : formatNumber(solution.overallKIM, 2, locale);
+  const cuttingIndexRawStr =
+    locale === 'ru'
+      ? cuttingIndexInfo.cuttingIndex.toFixed(3)
+      : formatNumber(cuttingIndexInfo.cuttingIndex, 3, locale);
 
-  // 1. Лист «Решение раскроя»
+  // 1. Sheet: Cutting solution
   const solutionData: (string | number)[][] = [
-    ['РЕШЕНИЕ ЛИНЕЙНОГО РАСКРОЯ', '', '', '', `КИМ: ${solution.overallKIM.toFixed(2)}%`],
-    ['Материал:', settings.material || '—', '', 'Заказ №:', settings.orderNumber || '—'],
-    ['Ширина реза:', `${settings.bladeWidth} мм`, '', 'Деловой остаток:', `${settings.reusableRemnantMin} мм`],
+    [t('export.excel.solutionTitle'), '', '', '', t('export.excel.kimHeader', { kim: kimStr })],
+    [
+      t('export.excel.materialLabel'),
+      settings.material || '—',
+      '',
+      t('export.excel.orderNumberLabel'),
+      settings.orderNumber || '—',
+    ],
+    [
+      t('export.excel.bladeWidthLabel'),
+      `${settings.bladeWidth} ${mmUnit}`,
+      '',
+      t('export.excel.reusableThresholdLabel'),
+      `${settings.reusableRemnantMin} ${mmUnit}`,
+    ],
     [],
-    ['СВОДНЫЕ ПОКАЗАТЕЛИ'],
-    ['КОЛИЧЕСТВО НАЛАДОК:', `${solution.rows.length}`],
-    ['Использовано заготовок (всего):', `${solution.totalBarsUsed} шт.`],
+    [t('export.excel.summaryHeading')],
+    [t('export.excel.setupsCountLabel'), `${solution.rows.length}`],
+    [t('export.excel.totalBarsUsedLabel'), `${solution.totalBarsUsed} ${t('common.units.pcs')}`],
   ];
 
   if (batchInfo) {
     const packagesCount = Math.floor(batchInfo.batchBarsUsed / batchInfo.batchSize);
+    const nonMultSuffix =
+      batchInfo.nonMultipleDetails.length > 0
+        ? ` ${t('results.output.batch.nonMultipleWrapper', {
+            size: batchInfo.batchSize,
+            details: batchInfo.nonMultipleDetails
+              .map((d) =>
+                t('results.output.batch.nonMultipleItem', {
+                  length: d.length,
+                  quantity: d.quantity,
+                  tailQuantity: d.tailQuantity,
+                })
+              )
+              .join(', '),
+          })}`
+        : '';
     const batchSummaryText =
       batchInfo.tailBarsUsed > 0 || batchInfo.nonMultipleDetails.length > 0
-        ? `${batchInfo.batchBarsUsed} заготовок пакетом (${packagesCount} пакетов), ${batchInfo.tailBarsUsed} одиночно` +
-          (batchInfo.nonMultipleDetails.length > 0
-            ? ` (детали с количеством, не кратным ${batchInfo.batchSize}: ${batchInfo.nonMultipleDetails
-                .map((d) => `${d.length} мм — ${d.quantity} шт. (хвост ${d.tailQuantity})`)
-                .join(', ')})`
-            : '')
-        : `все заготовки пакетом (${batchInfo.batchBarsUsed} заготовок, ${packagesCount} пакетов)`;
-    solutionData.push([`Пакетный рез по ${batchInfo.batchSize}:`, batchSummaryText]);
+        ? t('results.output.batch.mixedSummary', {
+            barsInBatch: plural('results.output.batch.barsInBatch', batchInfo.batchBarsUsed),
+            packagesParen: plural('results.output.batch.packagesParen', packagesCount),
+            tailSingle: t('results.output.batch.tailSingle', { count: batchInfo.tailBarsUsed }),
+          }) + nonMultSuffix
+        : t('results.output.batch.allBatchSummary', {
+            bars: plural('results.output.batch.barsWord', batchInfo.batchBarsUsed),
+            packages: plural('results.output.batch.packagesWord', packagesCount),
+          });
+    solutionData.push([
+      t('results.output.batch.title', { size: batchInfo.batchSize }),
+      batchSummaryText,
+    ]);
   }
 
   solutionData.push(
-    ['Суммарная длина материала:', `${solution.totalStockLength.toLocaleString('ru-RU')} мм (${(solution.totalStockLength / 1000).toFixed(2)} м)`],
-    ['Деловой остаток:', `${solution.totalReusableLength.toLocaleString('ru-RU')} мм (${(solution.totalReusableLength / 1000).toFixed(2)} м)`],
-    ['Макс. деловой остаток:', maxRemnantMm > 0 ? `${maxRemnantMm.toLocaleString('ru-RU')} мм (${(maxRemnantMm / 1000).toFixed(2)} м)` : '0 мм'],
-    ['Индекс (шкала 0–100):', cuttingIndexScale],
-    ['Индекс (сырой):', cuttingIndexInfo.cuttingIndex.toFixed(3)],
-    ['Отходы всего (обрезки + стружка):', `${solWb.totalWasteMm.toLocaleString('ru-RU')} мм (${(solWb.totalWasteMm / 1000).toFixed(2)} м)`],
-    ['  в т.ч. обрезки (торцовка + неделовой остаток):', `${solWb.offcutsMm.toLocaleString('ru-RU')} мм (${(solWb.offcutsMm / 1000).toFixed(2)} м)`],
-    ['  в т.ч. стружка (потери на рез):', `${solWb.kerfMm.toLocaleString('ru-RU')} мм (${(solWb.kerfMm / 1000).toFixed(2)} м)`],
+    [
+      t('export.excel.totalStockLengthLabel'),
+      `${formatNumber(solution.totalStockLength, 0, locale)} ${mmUnit} (${fmtMeters(solution.totalStockLength)} ${mUnit})`,
+    ],
+    [
+      t('export.excel.reusableLengthLabel'),
+      `${formatNumber(solution.totalReusableLength, 0, locale)} ${mmUnit} (${fmtMeters(solution.totalReusableLength)} ${mUnit})`,
+    ],
+    [
+      t('export.excel.maxReusableLabel'),
+      maxRemnantMm > 0
+        ? `${formatNumber(maxRemnantMm, 0, locale)} ${mmUnit} (${fmtMeters(maxRemnantMm)} ${mUnit})`
+        : `0 ${mmUnit}`,
+    ],
+    [t('export.excel.cuttingIndexScaleLabel'), cuttingIndexScale],
+    [t('export.excel.cuttingIndexRawLabel'), cuttingIndexRawStr],
+    [
+      t('export.excel.totalWasteLabel'),
+      `${formatNumber(solWb.totalWasteMm, 0, locale)} ${mmUnit} (${fmtMeters(solWb.totalWasteMm)} ${mUnit})`,
+    ],
+    [
+      t('export.excel.wasteOffcutsSubLabel'),
+      `${formatNumber(solWb.offcutsMm, 0, locale)} ${mmUnit} (${fmtMeters(solWb.offcutsMm)} ${mUnit})`,
+    ],
+    [
+      t('export.excel.wasteKerfSubLabel'),
+      `${formatNumber(solWb.kerfMm, 0, locale)} ${mmUnit} (${fmtMeters(solWb.kerfMm)} ${mUnit})`,
+    ],
     [],
-    ['ДЕТАЛИЗИРОВАННЫЕ КАРТЫ РАСКРОЯ'],
+    [t('export.excel.patternsSectionHeading')],
     batchInfo && isGrouped
-      ? ['Карта №', 'Количество (шт)', 'Пакетом (шт)', 'Одиночно (шт)', 'Режим резки', 'Длина профиля (мм)', 'Расход (мм)', 'Деловой остаток (мм)', 'Обрезки (мм)', 'Стружка (мм)', 'Отходы всего (мм)', 'КИМ (%)', 'Раскрой (математическая запись)']
-      : ['Карта №', 'Количество (шт)', 'Длина профиля (мм)', 'Расход (мм)', 'Деловой остаток (мм)', 'Обрезки (мм)', 'Стружка (мм)', 'Отходы всего (мм)', 'КИМ (%)', 'Раскрой (математическая запись)']
+      ? [
+          t('export.excel.headers.patternNo'),
+          t('export.excel.headers.quantityPcs'),
+          t('export.excel.headers.batchPcs'),
+          t('export.excel.headers.singlePcs'),
+          t('export.excel.headers.cuttingMode'),
+          t('export.excel.headers.profileLengthMm'),
+          t('export.excel.headers.spentMm'),
+          t('export.excel.headers.reusableMm'),
+          t('export.excel.headers.offcutsMm'),
+          t('export.excel.headers.kerfMm'),
+          t('export.excel.headers.totalWasteMm'),
+          t('export.excel.headers.kimPct'),
+          t('export.excel.headers.formula'),
+        ]
+      : [
+          t('export.excel.headers.patternNo'),
+          t('export.excel.headers.quantityPcs'),
+          t('export.excel.headers.profileLengthMm'),
+          t('export.excel.headers.spentMm'),
+          t('export.excel.headers.reusableMm'),
+          t('export.excel.headers.offcutsMm'),
+          t('export.excel.headers.kerfMm'),
+          t('export.excel.headers.totalWasteMm'),
+          t('export.excel.headers.kimPct'),
+          t('export.excel.headers.formula'),
+        ]
   );
 
   solution.rows.forEach((row) => {
     const rowWb = getRowWasteBreakdown(row);
+    const patternLabel = t('calculation.remnants.sourceCard', { index: row.barIndex });
     if (batchInfo && isGrouped) {
       const split = getBatchRowSplit(row.barsCount, batchInfo.batchSize);
       const modeText =
         split.batchCount > 0 && split.singleCount > 0
-          ? `${row.barsCount} шт (${split.batchCount} пакетом + ${split.singleCount} одиночно)`
+          ? t('results.output.card.batchSplitBadge', {
+              total: row.barsCount,
+              batch: split.batchCount,
+              single: split.singleCount,
+            })
           : split.batchCount === 0
-          ? 'одиночный'
-          : `пакет по ${batchInfo.batchSize}`;
+          ? t('results.output.card.singleBadge')
+          : t('export.excel.batchModeOf', { size: batchInfo.batchSize });
       solutionData.push([
-        `Карта №${row.barIndex}`,
+        patternLabel,
         row.barsCount,
         split.batchCount,
         split.singleCount,
@@ -742,7 +870,7 @@ export function exportSolutionToExcel(
       ]);
     } else {
       solutionData.push([
-        `Карта №${row.barIndex}`,
+        patternLabel,
         row.barsCount,
         row.barSize,
         row.spent,
@@ -757,15 +885,41 @@ export function exportSolutionToExcel(
   });
 
   const wsSolution = XLSX.utils.aoa_to_sheet(solutionData);
-  XLSX.utils.book_append_sheet(wb, wsSolution, 'Решение');
+  XLSX.utils.book_append_sheet(wb, wsSolution, t('export.excel.sheets.solution'));
 
-  // 2. Лист «Исходные данные (Склад и Спецификация)»
+  // 2. Sheet: Input data (Stock & Specification)
   const inputsData: (string | number)[][] = [
-    ['ИСХОДНЫЕ ДАННЫЕ'],
-    ['Материал:', settings.material || '—', '', 'Заказ №:', settings.orderNumber || '—'],
+    [t('export.excel.inputsTitle')],
+    [
+      t('export.excel.materialLabel'),
+      settings.material || '—',
+      '',
+      t('export.excel.orderNumberLabel'),
+      settings.orderNumber || '—',
+    ],
     [],
-    ['ЕСТЬ (Склад)', '', '', '', '', 'НУЖНО (Спецификация)', '', '', ''],
-    ['№', 'Обозначение', 'Размер (мм)', 'Кол-во (шт)', '', '№', 'Обозначение', 'Размер (мм)', 'Кол-во (шт)'],
+    [
+      t('export.excel.stockSectionHeader'),
+      '',
+      '',
+      '',
+      '',
+      t('export.excel.demandSectionHeader'),
+      '',
+      '',
+      '',
+    ],
+    [
+      t('table.headers.index'),
+      t('table.headers.mark'),
+      t('table.headers.length'),
+      t('table.headers.quantity'),
+      '',
+      t('table.headers.index'),
+      t('table.headers.mark'),
+      t('table.headers.length'),
+      t('table.headers.quantity'),
+    ],
   ];
 
   const maxRows = Math.max(stockInput.length, demandInput.length);
@@ -775,8 +929,8 @@ export function exportSolutionToExcel(
     inputsData.push([
       s ? s.orderIndex : '',
       s?.mark || '',
-      s ? (s.isStandardUnlimited && s.quantity === 0 ? 'Авто' : s.length) : '',
-      s ? (s.isStandardUnlimited && s.quantity === 0 ? 'По потребности' : s.quantity) : '',
+      s ? (s.isStandardUnlimited && s.quantity === 0 ? t('export.excel.autoLength') : s.length) : '',
+      s ? (s.isStandardUnlimited && s.quantity === 0 ? t('table.values.asNeeded') : s.quantity) : '',
       '',
       d ? d.orderIndex : '',
       d?.mark || '',
@@ -785,22 +939,34 @@ export function exportSolutionToExcel(
     ]);
   }
 
-  // 3. Секция «Осталось на складе»
+  // 3. Section: Remaining in stock
   inputsData.push([]);
-  inputsData.push(['ОСТАЛОСЬ НА СКЛАДЕ (Деловой отход)']);
-  inputsData.push(['№', 'Обозначение', 'Размер (мм)', 'Количество (шт)']);
+  inputsData.push([t('export.excel.remainingStockHeading')]);
+  inputsData.push([
+    t('table.headers.index'),
+    t('table.headers.mark'),
+    t('table.headers.length'),
+    t('export.excel.headers.quantityFull'),
+  ]);
   solution.remainingWarehouseStock.forEach((r, idx) => {
-    inputsData.push([idx + 1, r.mark || 'Деловой остаток', r.length, r.quantity]);
+    inputsData.push([idx + 1, getLocalizedRemnantMark(r, t), r.length, r.quantity]);
   });
 
   const wsInputs = XLSX.utils.aoa_to_sheet(inputsData);
-  XLSX.utils.book_append_sheet(wb, wsInputs, 'Склад и Заказ');
+  XLSX.utils.book_append_sheet(wb, wsInputs, t('export.excel.sheets.inputs'));
 
-  const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  const blob = new Blob([excelBuffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
-  downloadBlob(blob, `Раскрой_${settings.material || 'Профиль'}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  if (!options?.skipDownload && typeof document !== 'undefined') {
+    const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([excelBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    downloadBlob(
+      blob,
+      `${t('export.excel.fileNamePrefix')}_${settings.material || t('table.export.defaultProfileName')}_${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
+  }
+
+  return wb;
 }
 
 function escapeXml(unsafe: string): string {

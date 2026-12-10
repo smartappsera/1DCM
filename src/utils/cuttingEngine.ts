@@ -14,11 +14,24 @@ import {
   StockBar,
   CuttingParams,
   CalculationProgressInfo,
+  BalanceSuitePhase,
+  BalanceTimingLabelCode,
+  BalanceTimingLabelParams,
   ComplexityEstimate,
   CalculationTelemetry,
+  PrimaryStandardSizeCode,
   ReusableRemnantMode,
+  SuiteItemCode,
+  SuiteItemParams,
+  WasteLabelCode,
 } from '../types/cutting';
-import { getSearchSpeedLabel } from '../constants/cuttingHelp';
+import {
+  FORMULA_MULTIPLY_CHAR,
+  LEGACY_REPORT_MATERIAL_FALLBACK,
+  LEGACY_REPORT_MM_SUFFIX,
+  LEGACY_REPORT_PART_MARK_PREFIX,
+  LEGACY_REPORT_STOCK_NAME_PREFIX,
+} from '../constants/defaultData';
 import {
   CutCard,
   CutContext,
@@ -52,6 +65,7 @@ import {
   mergePassResults,
   myGcd,
   refineBaseStateWithPipeline,
+  resolveAutoBatchSizeFromDemand,
   runCuttingPipeline,
   runMultiCapBalancePipelines,
   runPostGenerationSteps,
@@ -219,18 +233,7 @@ export function resolveBatchSize(
   settings: Pick<AppSettings, 'batchSizeMode' | 'batchSizeN'>
 ): number {
   if (settings.batchSizeMode === 'auto') {
-    let g = 0;
-    for (let i = 0; i < demandInput.length; i++) {
-      const d = demandInput[i];
-      if (d.length > 0 && d.quantity > 0) {
-        g = g === 0 ? Math.round(d.quantity) : myGcd(g, d.quantity);
-      }
-    }
-    if (g <= 1) return 2;
-    for (let div = 2; div * div <= g; div++) {
-      if (g % div === 0) return div;
-    }
-    return g;
+    return resolveAutoBatchSizeFromDemand(demandInput);
   }
   return Math.max(2, Math.floor(settings.batchSizeN ?? 2));
 }
@@ -265,17 +268,13 @@ export function estimateCalculationComplexity(
     deep: isHeavy ? (totalMeters > 10000 ? 180 : 120) : 45,
   };
 
-  const recommendation = isHeavy
-    ? `Большой объем спецификации (${totalMeters.toLocaleString('ru-RU')} м, ${totalParts.toLocaleString('ru-RU')} деталей, ${uniqueParts} типоразмеров). Глубина поиска: «${getSearchSpeedLabel('fast', true)}» (10–15 сек), «${getSearchSpeedLabel('standard', true)}» (1–2 мин) и «${getSearchSpeedLabel('deep', true)}» (от 2 мин) с комбинаторным перебором карт и 2-opt оптимизацией.`
-    : 'Стандартная спецификация. Расчет выполняется быстро с высокой точностью раскроя.';
-
   return {
     totalMeters,
     totalParts,
     uniqueParts,
     isHeavy,
     estimatedSeconds,
-    recommendation,
+    recommendationCode: isHeavy ? 'heavy' : 'standard',
   };
 }
 
@@ -286,9 +285,8 @@ export interface SolveLinearCuttingOptions {
 
 export interface SuiteItem {
   goal: 'variants' | 'min_bars' | 'balance';
-  title: string;
-  badge: string;
-  description: string;
+  code: SuiteItemCode;
+  params?: SuiteItemParams;
   solution: FullOptimizationSolution;
 }
 
@@ -298,7 +296,8 @@ export interface SuiteResult {
 }
 
 export interface BalanceRunTiming {
-  label: string;
+  labelCode: BalanceTimingLabelCode;
+  labelParams?: BalanceTimingLabelParams;
   capMm: number;
   durationMs: number;
   stockMm: number;
@@ -475,7 +474,9 @@ function buildRowsFromCards(
       .sort((a, b) => b[0] - a[0])
       .map(([length, count]) => ({ length, count }));
 
-    const piecesStr = sortedUniquePieces.map((p) => `${p.length}х${p.count}`).join(' + ');
+    const piecesStr = sortedUniquePieces
+      .map((p) => `${p.length}${FORMULA_MULTIPLY_CHAR}${p.count}`)
+      .join(' + ');
     const trimStr = krm > 0 ? `[${krm}]` : '[]';
     const trimCuts = krm > 0 ? 1 : 0;
     const totalPiecesCount = card.pieceLengths.length;
@@ -488,13 +489,13 @@ function buildRowsFromCards(
     const reusableStr = card.isReusable ? `!<${card.reusableRemnantMm}>` : '!<>';
     const wasteStr =
       card.scrapRemnantMm > 0
-        ? `(${dRez}х${cutsCount}+${card.scrapRemnantMm})`
-        : `(${dRez}х${cutsCount})`;
-    const formulaStr = `${card.count}х{${trimStr} + <${piecesStr}> + ${reusableStr} + ${wasteStr}}=${card.barSize}`;
+        ? `(${dRez}${FORMULA_MULTIPLY_CHAR}${cutsCount}+${card.scrapRemnantMm})`
+        : `(${dRez}${FORMULA_MULTIPLY_CHAR}${cutsCount})`;
+    const formulaStr = `${card.count}${FORMULA_MULTIPLY_CHAR}{${trimStr} + <${piecesStr}> + ${reusableStr} + ${wasteStr}}=${card.barSize}`;
 
-    let wasteLabel = 'О';
+    let wasteCode: WasteLabelCode = 'scrap';
     if (card.isReusable) {
-      wasteLabel = card.reusableRemnantMm >= 100 ? 'Остат' : 'Ос';
+      wasteCode = card.reusableRemnantMm >= 100 ? 'reusableMedium' : 'reusableShort';
     }
 
     const pieces: SolutionPiece[] = sortedUniquePieces.map((p, sIdx) => ({
@@ -535,9 +536,7 @@ function buildRowsFromCards(
         color: card.isReusable ? '#FCD34D' : '#E2E8F0',
         isWaste: true,
         wasteType: card.isReusable ? 'reusable' : 'scrap',
-        mark: card.isReusable
-          ? `${card.reusableRemnantMm} (Ост)`
-          : `${card.scrapRemnantMm}`,
+        markCode: card.isReusable ? 'reusableRemnant' : 'scrapTail',
       });
     }
 
@@ -563,7 +562,7 @@ function buildRowsFromCards(
       kerfLoss: card.kerfLossMm,
       trimLoss: card.trimLossMm,
       isReusable: card.isReusable,
-      wasteLabel,
+      wasteCode,
       efficiency,
       layoutItems,
       ...(card.isTailSingle ? { isTailSingle: true } : {}),
@@ -741,7 +740,7 @@ function buildSolutionFromFinalState(
         remainingWarehouseStock.push({
           length: r.reusableRemnant,
           quantity: r.barsCount,
-          mark: 'Деловой остаток',
+          markCode: 'reusableRemnant',
         });
       }
     }
@@ -1861,7 +1860,7 @@ function runPrioritizeRemnantsStageA(
         ...p,
         stage: 1,
         totalStages: 3,
-        stageName: 'Этап 1: раскрой деловых остатков со склада',
+        stageCode: 'remnantStage',
         percent: Math.min(20, Math.max(2, Math.round(p.percent * 0.2))),
       });
     },
@@ -2030,10 +2029,6 @@ function resolvePrimaryStandardBarLength(
   return maxActive > 0 ? maxActive : 6000;
 }
 
-function formatTolerancePct(pct: number): string {
-  const rounded = Number(pct.toFixed(2));
-  return rounded.toString().replace('.', ',');
-}
 
 function buildParetoFrontier(
   candidates: readonly { solution: FullOptimizationSolution; isBaseline: boolean }[]
@@ -2162,16 +2157,14 @@ export function runBalanceSuite(
       suite: [
         {
           goal: 'balance',
-          title: 'Баланс',
-          badge: '⚖️ Баланс',
-          description: 'Оптимальный вариант по расходу материала и числу карт раскроя',
+          code: 'balanceSingle',
           solution: lockedSol,
         },
       ],
       bestSolution: lockedSol,
       timings: [
         {
-          label: 'Минимум материала',
+          labelCode: 'minMaterial',
           capMm: lockedSol.totalStockLength,
           durationMs: totalDurationMs,
           stockMm: lockedSol.totalStockLength,
@@ -2254,16 +2247,14 @@ export function runBalanceSuite(
       suite: [
         {
           goal: 'balance',
-          title: 'Баланс',
-          badge: '⚖️ Баланс',
-          description: 'Оптимальный вариант по расходу материала и числу карт раскроя',
+          code: 'balanceSingle',
           solution: tailSol,
         },
       ],
       bestSolution: tailSol,
       timings: [
         {
-          label: 'Минимум материала',
+          labelCode: 'minMaterial',
           capMm: tailSol.totalStockLength,
           durationMs: totalDurationMs,
           stockMm: tailSol.totalStockLength,
@@ -2285,8 +2276,11 @@ export function runBalanceSuite(
         options?.onProgress?.({
           ...p,
           stage: 1,
-          totalStages: 6,
-          stageName: 'Баланс: минимум материала',
+          totalStages: 4,
+          suitePhase: 'front',
+          suitePhaseScaleStart: 0,
+          suitePhaseScaleEnd: 25,
+          stageCode: 'balanceMinMaterial',
           percent: Math.min(25, Math.max(2, Math.round(p.percent * 0.25))),
         });
       },
@@ -2430,7 +2424,7 @@ export function runBalanceSuite(
 
   const timings: BalanceRunTiming[] = [
     {
-      label: 'Минимум материала',
+      labelCode: 'minMaterial',
       capMm: mStar,
       durationMs: baseRunDurationMs,
       stockMm: baseSol.totalStockLength,
@@ -2458,8 +2452,11 @@ export function runBalanceSuite(
         options?.onProgress?.({
           ...p,
           stage: 2,
-          totalStages: 6,
-          stageName: 'Баланс: минимум наладок',
+          totalStages: 4,
+          suitePhase: 'setups',
+          suitePhaseScaleStart: 25,
+          suitePhaseScaleEnd: 45,
+          stageCode: 'balanceMinSetups',
           percent: Math.min(45, 25 + Math.round(p.percent * 0.2)),
         });
       },
@@ -2490,7 +2487,7 @@ export function runBalanceSuite(
     probeHistory.push({ capMm: mSetups, cards: cSetups });
     candidates.push({ solution: setupsSol, isBaseline: false });
     timings.push({
-      label: 'Минимум наладок',
+      labelCode: 'minSetups',
       capMm: mSetups,
       durationMs: setupsDurationMs,
       stockMm: mSetups,
@@ -2507,8 +2504,11 @@ export function runBalanceSuite(
       options?.onProgress?.({
         ...p,
         stage: 3,
-        totalStages: 6,
-        stageName: 'Баланс: подбор промежуточных точек',
+        totalStages: 4,
+        suitePhase: 'tolerances',
+        suitePhaseScaleStart: 45,
+        suitePhaseScaleEnd: 72,
+        stageCode: 'balanceMidpoints',
         percent: Math.min(72, 45 + Math.round(p.percent * 0.27)),
       });
     },
@@ -2519,19 +2519,19 @@ export function runBalanceSuite(
   };
 
   if (cSetups < c0 && !options?.shouldAbort?.()) {
-    const fixedTolerances: Array<{ p: number; label: string }> = [
-      { p: 0.001, label: '+0,1%' },
-      { p: 0.005, label: '+0,5%' },
-      { p: 0.01, label: '+1%' },
-      { p: 0.02, label: '+2%' },
+    const fixedTolerances: Array<{ p: number; pctValue: number }> = [
+      { p: 0.001, pctValue: 0.1 },
+      { p: 0.005, pctValue: 0.5 },
+      { p: 0.01, pctValue: 1 },
+      { p: 0.02, pctValue: 2 },
     ];
 
-    const capMap = new Map<number, { capMm: number; label: string }>();
+    const capMap = new Map<number, { capMm: number; pctValue: number }>();
     for (const def of fixedTolerances) {
       const delta = Math.max(Math.round(mStar * def.p), primaryStdLen);
       const capMm = mStar + delta;
       if (capMm < mSetups && !probedCaps.has(capMm) && !capMap.has(capMm)) {
-        capMap.set(capMm, { capMm, label: def.label });
+        capMap.set(capMm, { capMm, pctValue: def.pctValue });
       }
     }
 
@@ -2553,10 +2553,15 @@ export function runBalanceSuite(
           capStageStart = performance.now();
           const pct = Math.min(82, 72 + Math.round(((idx + 0.5) / fixedEntries.length) * 10));
           options?.onProgress?.({
-            stage: 4,
-            totalStages: 6,
-            stageName: `Баланс: допуск ${fixedEntries[idx].label}`,
-            stageStepName: `Оптимизация карт при допуске ${fixedEntries[idx].label}`,
+            stage: 3,
+            totalStages: 4,
+            suitePhase: 'tolerances',
+            suitePhaseScaleStart: 72,
+            suitePhaseScaleEnd: 82,
+            stageCode: 'balanceTolerance',
+            stageParams: { tolerancePct: fixedEntries[idx].pctValue },
+            stageStepCode: 'balanceToleranceStep',
+            stageStepParams: { tolerancePct: fixedEntries[idx].pctValue },
             percent: pct,
             placedParts: fullCtx.totalPartsCount,
             totalParts: fullCtx.totalPartsCount,
@@ -2589,7 +2594,8 @@ export function runBalanceSuite(
           const capMm = fixedEntries[idx].capMm;
           probeHistory.push({ capMm, cards: sol.rows.length });
           timings.push({
-            label: fixedEntries[idx].label,
+            labelCode: 'tolerance',
+            labelParams: { tolerancePct: fixedEntries[idx].pctValue },
             capMm,
             durationMs: reportedDurationMs,
             stockMm: sol.totalStockLength,
@@ -2649,7 +2655,7 @@ export function runBalanceSuite(
       probedCaps.add(bestCapMid);
 
       const midCap = bestCapMid;
-      const midLabel = `Бисекция #${adaptiveDone + 1}`;
+      const bisectionIndex = adaptiveDone + 1;
       const capForPipe = toBatchCapMm(midCap);
       let midStageStart = performance.now();
       const midCtx: CutContext = {
@@ -2666,10 +2672,15 @@ export function runBalanceSuite(
           midStageStart = performance.now();
           const pct = Math.min(97, 83 + adaptiveDone * 3);
           options?.onProgress?.({
-            stage: 5,
-            totalStages: 6,
-            stageName: `Баланс: адаптивный поиск (${adaptiveDone + 1}/4)`,
-            stageStepName: `Уточнение границы расхода (${Math.round(midCap / 1000)} м)`,
+            stage: 4,
+            totalStages: 4,
+            suitePhase: 'bisection',
+            suitePhaseScaleStart: 82,
+            suitePhaseScaleEnd: 97,
+            stageCode: 'balanceAdaptive',
+            stageParams: { step: bisectionIndex },
+            stageStepCode: 'balanceAdaptiveStep',
+            stageStepParams: { capMeters: Math.round(midCap / 1000) },
             percent: pct,
             placedParts: fullCtx.totalPartsCount,
             totalParts: fullCtx.totalPartsCount,
@@ -2700,7 +2711,8 @@ export function runBalanceSuite(
           );
           probeHistory.push({ capMm: midCap, cards: sol.rows.length });
           timings.push({
-            label: midLabel,
+            labelCode: 'bisection',
+            labelParams: { bisectionIndex },
             capMm: midCap,
             durationMs: reportedDurationMs,
             stockMm: sol.totalStockLength,
@@ -2725,9 +2737,7 @@ export function runBalanceSuite(
     if (nonDominated.length === 1) {
       return {
         goal: 'balance',
-        title: 'Баланс',
-        badge: '⚖️ Баланс',
-        description: 'Оптимальный вариант по расходу материала и числу карт раскроя',
+        code: 'balanceSingle',
         solution: item.solution,
       };
     }
@@ -2735,9 +2745,7 @@ export function runBalanceSuite(
     if (idx === 0) {
       return {
         goal: 'balance',
-        title: 'Минимум материала',
-        badge: 'Мин. материал',
-        description: 'Базовый вариант с минимальным расходом материала',
+        code: 'balanceMinMaterial',
         solution: item.solution,
       };
     }
@@ -2753,13 +2761,16 @@ export function runBalanceSuite(
       baseVariant.totalStockLength > 0
         ? (deltaStockMm / baseVariant.totalStockLength) * 100
         : 0;
-    const pctStr = formatTolerancePct(pct);
 
     return {
       goal: 'balance',
-      title: `+${deltaBars} заготовок (+${pctStr}%), ${cardsCount} карт`,
-      badge: `⚖️ +${deltaBars} загот. (+${pctStr}%)`,
-      description: `Допуск по материалу +${pctStr}% (+${(deltaStockMm / 1000).toFixed(2)} м): сокращение до ${cardsCount} карт раскроя`,
+      code: 'balanceToleranceVariant',
+      params: {
+        deltaBars,
+        tolerancePct: pct,
+        deltaStockMm,
+        cardsCount,
+      },
       solution: item.solution,
     };
   });
@@ -3008,8 +3019,8 @@ export function solveLinearCutting(
   buildCtx.onProgress?.({
     stage: 3,
     totalStages: 3,
-    stageName: 'Формирование финальной раскладки',
-    stageStepName: 'Группировка карт и расчет итогового баланса',
+    stageCode: 'finalizing',
+    stageStepCode: 'groupingCards',
     percent: 99,
     placedParts: buildCtx.totalPartsCount - finalState.metrics.unplacedCount,
     totalParts: buildCtx.totalPartsCount,
@@ -3527,8 +3538,9 @@ async function runStage2AndRefineMaybeParallel(
       workCtx.onProgress?.({
         stage: 3,
         totalStages: 3,
-        stageName: 'Формирование деловых остатков',
-        stageStepName: `Запуск многопоточного перебора (${totalPasses} проходов)`,
+        stageCode: 'shapingRemnants',
+        stageStepCode: 'launchingParallelSearch',
+        stageStepParams: { totalPasses },
         percent: 65,
         placedParts: 0,
         totalParts: workCtx.totalPartsCount,
@@ -3548,7 +3560,7 @@ async function runStage2AndRefineMaybeParallel(
       workCtx.onProgress?.({
         stage: 1,
         totalStages: 3,
-        stageName: 'Анализ спецификации и подготовка заготовок',
+        stageCode: 'preparing',
         percent: 5,
         placedParts: 0,
         totalParts: workCtx.totalPartsCount,
@@ -3562,8 +3574,10 @@ async function runStage2AndRefineMaybeParallel(
       workCtx.onProgress?.({
         stage: 2,
         totalStages: 3,
-        stageName: `Многопоточный перебор схем реза (0/${totalPasses})`,
-        stageStepName: `Запуск потоков (${totalPasses} проходов)`,
+        stageCode: 'multiPassParallel',
+        stageParams: { viewed: 0, total: totalPasses },
+        stageStepCode: 'launchingThreads',
+        stageStepParams: { totalPasses },
         percent: 5,
         placedParts: 0,
         totalParts: workCtx.totalPartsCount,
@@ -3600,12 +3614,12 @@ async function runStage2AndRefineMaybeParallel(
         workCtx.onProgress?.({
           stage: isShaping ? 3 : 2,
           totalStages: 3,
-          stageName: isShaping
-            ? 'Формирование деловых остатков'
-            : `Многопоточный перебор схем реза (${completedPasses}/${total})`,
-          stageStepName: `Обработано ${completedPasses} из ${total} проходов`,
+          stageCode: isShaping ? 'shapingRemnants' : 'multiPassParallel',
+          ...(isShaping ? {} : { stageParams: { viewed: completedPasses, total } }),
+          stageStepCode: 'passesProcessed',
+          stageStepParams: { completedPasses, totalPasses: total },
           percent: pct,
-          placedParts: workCtx.totalPartsCount,
+          placedParts: 0,
           totalParts: workCtx.totalPartsCount,
           usedBars: 0,
           totalBarsEstimate: workCtx.totalBarsEstimate,
@@ -3800,6 +3814,9 @@ export async function runBalanceSuiteAsync(
     return runBalanceSuite(stockInput, demandInput, baseSettings, options);
   }
 
+  const isFrontShapingPlanned =
+    stageBSettings.shapeRemnantsInSearch === true && stageBFullCtx.reusableRemnantMin > 0;
+
   const baseCtx = buildCutContext(
     batchSplit ? batchSplit.batchStock : stageBStock,
     batchSplit ? batchSplit.batchDemand : stageBDemand,
@@ -3808,16 +3825,19 @@ export async function runBalanceSuiteAsync(
       shouldAbort: options?.shouldAbort,
       onProgress: (p) => {
         const isShapingSub =
-          p.stage === 3 && p.stageName === 'Формирование деловых остатков';
+          p.stage === 3 && p.stageCode === 'shapingRemnants';
         options?.onProgress?.({
           ...p,
           stage: 1,
-          totalStages: 6,
-          stageName: isShapingSub
-            ? 'Баланс: формирование деловых остатков'
+          totalStages: 4,
+          suitePhase: 'front',
+          suitePhaseScaleStart: isFrontShapingPlanned && isShapingSub ? 23 : 0,
+          suitePhaseScaleEnd: isFrontShapingPlanned && !isShapingSub ? 23 : 35,
+          stageCode: isShapingSub
+            ? 'balanceFrontShaping'
             : canParallel
-              ? 'Баланс: многопоточный расчёт фронта'
-              : 'Баланс: минимум материала',
+              ? 'balanceFrontParallel'
+              : 'balanceMinMaterial',
           percent: Math.min(35, Math.max(2, Math.round(p.percent * 0.35))),
         });
       },
@@ -3976,7 +3996,7 @@ export async function runBalanceSuiteAsync(
 
   const timings: BalanceRunTiming[] = [
     {
-      label: 'Минимум материала',
+      labelCode: 'minMaterial',
       capMm: mStar,
       durationMs: baseRunDurationMs,
       stockMm: baseSol.totalStockLength,
@@ -4004,8 +4024,11 @@ export async function runBalanceSuiteAsync(
         options?.onProgress?.({
           ...p,
           stage: 2,
-          totalStages: 6,
-          stageName: 'Баланс: минимум наладок',
+          totalStages: 4,
+          suitePhase: 'setups',
+          suitePhaseScaleStart: 35,
+          suitePhaseScaleEnd: 55,
+          stageCode: 'balanceMinSetups',
           percent: Math.min(55, 35 + Math.round(p.percent * 0.2)),
         });
       },
@@ -4036,7 +4059,7 @@ export async function runBalanceSuiteAsync(
     probeHistory.push({ capMm: mSetups, cards: cSetups });
     candidates.push({ solution: setupsSol, isBaseline: false });
     timings.push({
-      label: 'Минимум наладок',
+      labelCode: 'minSetups',
       capMm: mSetups,
       durationMs: setupsDurationMs,
       stockMm: mSetups,
@@ -4050,8 +4073,13 @@ export async function runBalanceSuiteAsync(
 
   const refineFrontForCap = async (
     capMm: number,
-    label: string,
+    labelInfo:
+      | { labelCode: 'tolerance'; tolerancePct: number }
+      | { labelCode: 'bisection'; bisectionIndex: number },
     stageNum: number,
+    phase: BalanceSuitePhase,
+    scaleStart: number,
+    scaleEnd: number,
     pct: number
   ): Promise<void> => {
     if (!baseMerged) return;
@@ -4140,47 +4168,87 @@ export async function runBalanceSuiteAsync(
       capStageStart
     );
 
-    options?.onProgress?.({
-      stage: stageNum,
-      totalStages: 6,
-      stageName: `Баланс: допуск ${label}`,
-      stageStepName: `Оптимизация карт при допуске ${label}`,
-      percent: pct,
-      placedParts: fullCtx.totalPartsCount,
-      totalParts: fullCtx.totalPartsCount,
-      usedBars: sol.totalBarsUsed,
-      totalBarsEstimate: fullCtx.totalBarsEstimate,
-      bestKIM: sol.overallKIM,
-      uniqueCardsCount: sol.rows.length,
-      elapsedMs: Math.round(performance.now() - suiteStart),
-    });
+    options?.onProgress?.(
+      labelInfo.labelCode === 'bisection'
+        ? {
+            stage: stageNum,
+            totalStages: 4,
+            suitePhase: phase,
+            suitePhaseScaleStart: scaleStart,
+            suitePhaseScaleEnd: scaleEnd,
+            stageCode: 'balanceAdaptive',
+            stageParams: { step: labelInfo.bisectionIndex },
+            stageStepCode: 'balanceAdaptiveStep',
+            stageStepParams: { capMeters: Math.round(capMm / 1000) },
+            percent: pct,
+            placedParts: fullCtx.totalPartsCount,
+            totalParts: fullCtx.totalPartsCount,
+            usedBars: sol.totalBarsUsed,
+            totalBarsEstimate: fullCtx.totalBarsEstimate,
+            bestKIM: sol.overallKIM,
+            uniqueCardsCount: sol.rows.length,
+            elapsedMs: Math.round(performance.now() - suiteStart),
+          }
+        : {
+            stage: stageNum,
+            totalStages: 4,
+            suitePhase: phase,
+            suitePhaseScaleStart: scaleStart,
+            suitePhaseScaleEnd: scaleEnd,
+            stageCode: 'balanceTolerance',
+            stageParams: { tolerancePct: labelInfo.tolerancePct },
+            stageStepCode: 'balanceToleranceStep',
+            stageStepParams: { tolerancePct: labelInfo.tolerancePct },
+            percent: pct,
+            placedParts: fullCtx.totalPartsCount,
+            totalParts: fullCtx.totalPartsCount,
+            usedBars: sol.totalBarsUsed,
+            totalBarsEstimate: fullCtx.totalBarsEstimate,
+            bestKIM: sol.overallKIM,
+            uniqueCardsCount: sol.rows.length,
+            elapsedMs: Math.round(performance.now() - suiteStart),
+          }
+    );
 
     probeHistory.push({ capMm, cards: sol.rows.length });
-    timings.push({
-      label,
-      capMm,
-      durationMs: stage3Ms,
-      stockMm: sol.totalStockLength,
-      bars: sol.totalBarsUsed,
-      cards: sol.rows.length,
-    });
+    timings.push(
+      labelInfo.labelCode === 'bisection'
+        ? {
+            labelCode: 'bisection',
+            labelParams: { bisectionIndex: labelInfo.bisectionIndex },
+            capMm,
+            durationMs: stage3Ms,
+            stockMm: sol.totalStockLength,
+            bars: sol.totalBarsUsed,
+            cards: sol.rows.length,
+          }
+        : {
+            labelCode: 'tolerance',
+            labelParams: { tolerancePct: labelInfo.tolerancePct },
+            capMm,
+            durationMs: stage3Ms,
+            stockMm: sol.totalStockLength,
+            bars: sol.totalBarsUsed,
+            cards: sol.rows.length,
+          }
+    );
     candidates.push({ solution: sol, isBaseline: false });
   };
 
   // 3. Fixed tolerances + adaptive bisection midpoints over merged front OR sequential multi-cap pipeline
   if (cSetups < c0 && !options?.shouldAbort?.()) {
-    const fixedTolerances: Array<{ p: number; label: string }> = [
-      { p: 0.001, label: '+0,1%' },
-      { p: 0.005, label: '+0,5%' },
-      { p: 0.01, label: '+1%' },
-      { p: 0.02, label: '+2%' },
+    const fixedTolerances: Array<{ p: number; pctValue: number }> = [
+      { p: 0.001, pctValue: 0.1 },
+      { p: 0.005, pctValue: 0.5 },
+      { p: 0.01, pctValue: 1 },
+      { p: 0.02, pctValue: 2 },
     ];
-    const capMap = new Map<number, { capMm: number; label: string }>();
+    const capMap = new Map<number, { capMm: number; pctValue: number }>();
     for (const def of fixedTolerances) {
       const delta = Math.max(Math.round(mStar * def.p), primaryStdLen);
       const capMm = mStar + delta;
       if (capMm < mSetups && !probedCaps.has(capMm) && !capMap.has(capMm)) {
-        capMap.set(capMm, { capMm, label: def.label });
+        capMap.set(capMm, { capMm, pctValue: def.pctValue });
       }
     }
     const maxFixedAllowed = Math.max(0, 9 - totalRunsExecuted);
@@ -4193,7 +4261,15 @@ export async function runBalanceSuiteAsync(
         const entry = fixedEntries[idx];
         probedCaps.add(entry.capMm);
         const pct = Math.min(82, 56 + Math.round(((idx + 1) / Math.max(1, fixedEntries.length)) * 24));
-        await refineFrontForCap(entry.capMm, entry.label, 4, pct);
+        await refineFrontForCap(
+          entry.capMm,
+          { labelCode: 'tolerance', tolerancePct: entry.pctValue },
+          3,
+          'tolerances',
+          55,
+          82,
+          pct
+        );
         totalRunsExecuted++;
       }
 
@@ -4243,8 +4319,11 @@ export async function runBalanceSuiteAsync(
         probedCaps.add(bestCapMid);
         await refineFrontForCap(
           bestCapMid,
-          `Бисекция #${adaptiveDone + 1}`,
-          5,
+          { labelCode: 'bisection', bisectionIndex: adaptiveDone + 1 },
+          4,
+          'bisection',
+          82,
+          97,
           Math.min(97, 83 + adaptiveDone * 3)
         );
         adaptiveDone++;
@@ -4258,8 +4337,11 @@ export async function runBalanceSuiteAsync(
           options?.onProgress?.({
             ...p,
             stage: 3,
-            totalStages: 6,
-            stageName: 'Баланс: подбор промежуточных точек',
+            totalStages: 4,
+            suitePhase: 'tolerances',
+            suitePhaseScaleStart: 55,
+            suitePhaseScaleEnd: 72,
+            stageCode: 'balanceMidpoints',
             percent: Math.min(72, 55 + Math.round(p.percent * 0.17)),
           });
         },
@@ -4282,10 +4364,15 @@ export async function runBalanceSuiteAsync(
             capStageStart = performance.now();
             const pct = Math.min(82, 72 + Math.round(((idx + 0.5) / fixedEntries.length) * 10));
             options?.onProgress?.({
-              stage: 4,
-              totalStages: 6,
-              stageName: `Баланс: допуск ${fixedEntries[idx].label}`,
-              stageStepName: `Оптимизация карт при допуске ${fixedEntries[idx].label}`,
+              stage: 3,
+              totalStages: 4,
+              suitePhase: 'tolerances',
+              suitePhaseScaleStart: 72,
+              suitePhaseScaleEnd: 82,
+              stageCode: 'balanceTolerance',
+              stageParams: { tolerancePct: fixedEntries[idx].pctValue },
+              stageStepCode: 'balanceToleranceStep',
+              stageStepParams: { tolerancePct: fixedEntries[idx].pctValue },
               percent: pct,
               placedParts: fullCtx.totalPartsCount,
               totalParts: fullCtx.totalPartsCount,
@@ -4323,7 +4410,8 @@ export async function runBalanceSuiteAsync(
           const capMm = fixedEntries[item.idx].capMm;
           probeHistory.push({ capMm, cards: sol.rows.length });
           timings.push({
-            label: fixedEntries[item.idx].label,
+            labelCode: 'tolerance',
+            labelParams: { tolerancePct: fixedEntries[item.idx].pctValue },
             capMm,
             durationMs: reportedDurationMs,
             stockMm: sol.totalStockLength,
@@ -4381,7 +4469,7 @@ export async function runBalanceSuiteAsync(
         probedCaps.add(bestCapMid);
 
         const midCap = bestCapMid;
-        const midLabel = `Бисекция #${adaptiveDone + 1}`;
+        const bisectionIndex = adaptiveDone + 1;
         const capForPipe = toBatchCapMm(midCap);
         let midStageStart = performance.now();
         const midCtx: CutContext = {
@@ -4399,10 +4487,15 @@ export async function runBalanceSuiteAsync(
             midStageStart = performance.now();
             const pct = Math.min(97, 83 + adaptiveDone * 3);
             options?.onProgress?.({
-              stage: 5,
-              totalStages: 6,
-              stageName: `Баланс: адаптивный поиск (${adaptiveDone + 1}/4)`,
-              stageStepName: `Уточнение границы расхода (${Math.round(midCap / 1000)} м)`,
+              stage: 4,
+              totalStages: 4,
+              suitePhase: 'bisection',
+              suitePhaseScaleStart: 82,
+              suitePhaseScaleEnd: 97,
+              stageCode: 'balanceAdaptive',
+              stageParams: { step: bisectionIndex },
+              stageStepCode: 'balanceAdaptiveStep',
+              stageStepParams: { capMeters: Math.round(midCap / 1000) },
               percent: pct,
               placedParts: fullCtx.totalPartsCount,
               totalParts: fullCtx.totalPartsCount,
@@ -4439,7 +4532,8 @@ export async function runBalanceSuiteAsync(
           );
           probeHistory.push({ capMm: midCap, cards: sol.rows.length });
           timings.push({
-            label: midLabel,
+            labelCode: 'bisection',
+            labelParams: { bisectionIndex },
             capMm: midCap,
             durationMs: reportedDurationMs,
             stockMm: sol.totalStockLength,
@@ -4461,9 +4555,7 @@ export async function runBalanceSuiteAsync(
     if (nonDominated.length === 1) {
       return {
         goal: 'balance',
-        title: 'Баланс',
-        badge: '⚖️ Баланс',
-        description: 'Оптимальный вариант по расходу материала и числу карт раскроя',
+        code: 'balanceSingle',
         solution: item.solution,
       };
     }
@@ -4471,9 +4563,7 @@ export async function runBalanceSuiteAsync(
     if (idx === 0) {
       return {
         goal: 'balance',
-        title: 'Минимум материала',
-        badge: 'Мин. материал',
-        description: 'Базовый вариант с минимальным расходом материала',
+        code: 'balanceMinMaterial',
         solution: item.solution,
       };
     }
@@ -4489,13 +4579,16 @@ export async function runBalanceSuiteAsync(
       baseVariant.totalStockLength > 0
         ? (deltaStockMm / baseVariant.totalStockLength) * 100
         : 0;
-    const pctStr = formatTolerancePct(pct);
 
     return {
       goal: 'balance',
-      title: `+${deltaBars} заготовок (+${pctStr}%), ${cardsCount} карт`,
-      badge: `⚖️ +${deltaBars} загот. (+${pctStr}%)`,
-      description: `Допуск по материалу +${pctStr}% (+${(deltaStockMm / 1000).toFixed(2)} м): сокращение до ${cardsCount} карт раскроя`,
+      code: 'balanceToleranceVariant',
+      params: {
+        deltaBars,
+        tolerancePct: pct,
+        deltaStockMm,
+        cardsCount,
+      },
       solution: item.solution,
     };
   });
@@ -4765,8 +4858,8 @@ export async function solveLinearCuttingAsync(
   buildCtx.onProgress?.({
     stage: 3,
     totalStages: 3,
-    stageName: 'Формирование финальной раскладки',
-    stageStepName: 'Группировка карт и расчет итогового баланса',
+    stageCode: 'finalizing',
+    stageStepCode: 'groupingCards',
     percent: 99,
     placedParts: buildCtx.totalPartsCount - finalState.metrics.unplacedCount,
     totalParts: buildCtx.totalPartsCount,
@@ -4822,7 +4915,8 @@ export function recalculateSolutionWithSettings(
           ...item,
           wasteType: (isReusable ? 'reusable' : 'scrap') as 'reusable' | 'scrap',
           color: isReusable ? '#FCD34D' : '#E2E8F0',
-          mark: isReusable ? `${reusableRemnant} (Ост)` : `${scrapRemnant}`,
+          mark: undefined,
+          markCode: (isReusable ? 'reusableRemnant' : 'scrapTail') as 'reusableRemnant' | 'scrapTail',
         };
       }
       return item;
@@ -4835,7 +4929,11 @@ export function recalculateSolutionWithSettings(
       scrapRemnant,
       waste: barWaste,
       efficiency,
-      wasteLabel: isReusable ? (reusableRemnant >= 100 ? 'Остат' : 'Ос') : 'О',
+      wasteCode: (isReusable
+        ? reusableRemnant >= 100
+          ? 'reusableMedium'
+          : 'reusableShort'
+        : 'scrap') as WasteLabelCode,
       layoutItems: updatedLayout,
     };
   });
@@ -4884,7 +4982,7 @@ export function recalculateSolutionWithSettings(
         remainingWarehouseStock.push({
           length: r.reusableRemnant,
           quantity: r.barsCount,
-          mark: 'Деловой остаток',
+          markCode: 'reusableRemnant',
         });
       }
     });
@@ -4955,7 +5053,7 @@ export function optimizeLinearCutting(
   }));
 
   const settings: AppSettings = {
-    material: params.materialName || 'Профиль',
+    material: params.materialName || LEGACY_REPORT_MATERIAL_FALLBACK,
     orderNumber: params.orderNumber || '1',
     bladeWidth: params.bladeWidth || 3,
     edgeTrim: params.trimStart || 0,
@@ -4974,7 +5072,7 @@ export function optimizeLinearCutting(
     id: r.id,
     patternIndex: r.barIndex,
     stockBarId: 'stock_1',
-    stockName: `Профиль ${r.barSize} мм`,
+    stockName: `${LEGACY_REPORT_STOCK_NAME_PREFIX} ${r.barSize} ${LEGACY_REPORT_MM_SUFFIX}`,
     stockLength: r.barSize,
     trimStart: settings.edgeTrim,
     trimEnd: 0,
@@ -4983,7 +5081,7 @@ export function optimizeLinearCutting(
       Array.from({ length: p.count }).map((_, cIdx) => ({
         id: `${r.id}_${p.length}_${cIdx}`,
         partId: `part_${p.length}`,
-        mark: `Д-${p.length}`,
+        mark: `${LEGACY_REPORT_PART_MARK_PREFIX}${p.length}`,
         length: p.length,
         startOffset: 0,
         endOffset: 0,
@@ -5016,7 +5114,7 @@ export function optimizeLinearCutting(
     overallEfficiencyPercent: sol.overallKIM,
     unfulfilledDemand: sol.unplacedDemand.map((u) => ({
       partId: `u_${u.length}`,
-      mark: `Д-${u.length}`,
+      mark: `${LEGACY_REPORT_PART_MARK_PREFIX}${u.length}`,
       length: u.length,
       requested: u.quantity,
       fulfilled: 0,
@@ -5284,7 +5382,9 @@ export function solveNaiveSequentialCutting(
       .sort((a, b) => b[0] - a[0])
       .map(([length, count]) => ({ length, count }));
 
-    const piecesStr = sortedUniquePieces.map((p) => `${p.length}х${p.count}`).join(' + ');
+    const piecesStr = sortedUniquePieces
+      .map((p) => `${p.length}${FORMULA_MULTIPLY_CHAR}${p.count}`)
+      .join(' + ');
     const trimStr = krm > 0 ? `[${krm}]` : '[]';
     const trimCuts = krm > 0 ? 1 : 0;
     const totalPiecesCount = gr.pieceLengths.length;
@@ -5306,8 +5406,10 @@ export function solveNaiveSequentialCutting(
 
     const reusableStr = isReusable ? `!<${reusableRemnant}>` : '!<>';
     const wasteStr =
-      scrapRemnant > 0 ? `(${dRez}х${cutsCount}+${scrapRemnant})` : `(${dRez}х${cutsCount})`;
-    const formulaStr = `${gr.count}х{${trimStr} + <${piecesStr}> + ${reusableStr} + ${wasteStr}}=${gr.barSize}`;
+      scrapRemnant > 0
+        ? `(${dRez}${FORMULA_MULTIPLY_CHAR}${cutsCount}+${scrapRemnant})`
+        : `(${dRez}${FORMULA_MULTIPLY_CHAR}${cutsCount})`;
+    const formulaStr = `${gr.count}${FORMULA_MULTIPLY_CHAR}{${trimStr} + <${piecesStr}> + ${reusableStr} + ${wasteStr}}=${gr.barSize}`;
 
     totalStockLength += gr.barSize * gr.count;
     totalSpentLength += totalPartsLength * gr.count;
@@ -5357,7 +5459,7 @@ export function solveNaiveSequentialCutting(
         color: isReusable ? '#FCD34D' : '#E2E8F0',
         isWaste: true,
         wasteType: isReusable ? 'reusable' : 'scrap',
-        mark: isReusable ? `${reusableRemnant} (Ост)` : `${scrapRemnant}`,
+        markCode: isReusable ? 'reusableRemnant' : 'scrapTail',
       });
     }
 
@@ -5375,7 +5477,7 @@ export function solveNaiveSequentialCutting(
       kerfLoss,
       trimLoss: krm,
       isReusable,
-      wasteLabel: isReusable ? 'Ост' : 'О',
+      wasteCode: isReusable ? 'reusable' : 'scrap',
       efficiency,
       layoutItems,
       ...(gr.isTailSingle ? { isTailSingle: true } : {}),
@@ -5461,7 +5563,7 @@ export function solveNaiveSequentialCutting(
 
 export interface PrimaryStandardSizeInfo {
   primarySize: number;
-  label: string;
+  sizeCode: PrimaryStandardSizeCode;
   counts12: number;
   counts6: number;
   totalBars: number;
@@ -5484,15 +5586,15 @@ export function getPrimaryStandardSize(
   });
 
   if (counts12 > 0 && counts6 === 0) {
-    return { primarySize: 12000, label: '12 м', counts12, counts6, totalBars };
+    return { primarySize: 12000, sizeCode: '12m', counts12, counts6, totalBars };
   }
   if (counts6 > 0 && counts12 === 0) {
-    return { primarySize: 6000, label: '6 м', counts12, counts6, totalBars };
+    return { primarySize: 6000, sizeCode: '6m', counts12, counts6, totalBars };
   }
   if (counts12 >= counts6 && counts12 > 0) {
     return {
       primarySize: 12000,
-      label: counts6 > 0 ? '12 / 6 м' : '12 м',
+      sizeCode: counts6 > 0 ? '12_6m' : '12m',
       counts12,
       counts6,
       totalBars,
@@ -5501,11 +5603,11 @@ export function getPrimaryStandardSize(
   if (counts6 > 0) {
     return {
       primarySize: 6000,
-      label: counts12 > 0 ? '6 / 12 м' : '6 м',
+      sizeCode: counts12 > 0 ? '6_12m' : '6m',
       counts12,
       counts6,
       totalBars,
     };
   }
-  return { primarySize: 12000, label: '12 м', counts12, counts6, totalBars };
+  return { primarySize: 12000, sizeCode: '12m', counts12, counts6, totalBars };
 }
